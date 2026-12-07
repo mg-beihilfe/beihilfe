@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beihilfe & Krankenkasse</title>
+<meta name="theme-color" content="#2457c5">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#2457c5; --accent-soft:#e8eefb;
+    --red:#c0362c; --red-soft:#fdecea; --amber:#b26a00; --amber-soft:#fff4e0;
+    --green:#1e7a46; --green-soft:#e6f4ec; --blue-soft:#e8f0fe; --violet:#6b3fb5; --violet-soft:#f1eafb;
+  }
+  *{box-sizing:border-box}
+  html,body{overscroll-behavior-y:contain}
+  body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;-webkit-tap-highlight-color:transparent}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 24px;padding-top:max(12px,env(safe-area-inset-top));display:flex;gap:12px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  header .spacer{flex:1}
+  .sync{font-size:12px;padding:5px 10px;border-radius:20px;background:var(--red-soft);color:var(--red);border:none;white-space:nowrap}
+  .sync.ok{background:var(--green-soft);color:var(--green)}
+  .sync.busy{background:var(--blue-soft);color:var(--accent)}
+  .sync.off{background:var(--amber-soft);color:var(--amber)}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:8px 12px;color:var(--ink)}
+  button:hover{border-color:#c5cad3}
+  button:disabled{opacity:.5;cursor:default}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button.primary:hover{filter:brightness(1.08)}
+  button.danger{color:var(--red)}
+  button.link{border:none;background:none;color:var(--accent);padding:2px 4px}
+  main{max-width:1400px;margin:0 auto;padding:20px 24px 90px}
+  .banner{background:var(--amber-soft);color:var(--amber);border-radius:10px;padding:12px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .banner span{flex:1;min-width:220px}
+  .banner b{color:#7a4800}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;transition:border-color .15s}
+  .card:hover{border-color:var(--accent)}
+  .card.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+  .card .lbl{color:var(--muted);font-size:12px}
+  .card .val{font-size:22px;font-weight:600;margin-top:4px}
+  .card .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  .card.warn .val{color:var(--red)}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .toolbar input,.toolbar select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  .toolbar input[type=search]{min-width:240px;flex:1;max-width:420px}
+  .tablewrap{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:auto}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{font-size:12px;color:var(--muted);font-weight:600;background:#fafbfc;position:sticky;top:0}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  tbody tr{cursor:pointer}
+  tbody tr:hover{background:#f8f9fb}
+  tr:last-child td{border-bottom:none}
+  .list{display:none}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;cursor:pointer}
+  .item .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+  .item .amt{font-weight:600;font-size:16px;font-variant-numeric:tabular-nums}
+  .item .who{font-weight:600;margin:2px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .meta{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+  .muted{color:var(--muted)}
+  .small{font-size:12px}
+  .badge{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:20px;margin:0 4px 2px 0}
+  .b-pay{background:var(--red-soft);color:var(--red)}
+  .b-submit{background:var(--amber-soft);color:var(--amber)}
+  .b-wait{background:var(--blue-soft);color:var(--accent)}
+  .b-done{background:var(--green-soft);color:var(--green)}
+  .b-cut{background:var(--violet-soft);color:var(--violet)}
+  .neg{color:var(--red)}
+  .empty{padding:50px;text-align:center;color:var(--muted)}
+  .fab{display:none}
+  dialog{border:none;border-radius:14px;padding:0;width:min(860px,96vw);box-shadow:0 20px 60px rgba(0,0,0,.25);color:var(--ink)}
+  dialog::backdrop{background:rgba(20,25,35,.45)}
+  dialog form{display:flex;flex-direction:column;max-height:inherit}
+  .dlg-head{padding:16px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center}
+  .dlg-head h2{margin:0;font-size:17px;flex:1}
+  .dlg-body{padding:18px 22px;max-height:72vh;overflow:auto}
+  .dlg-foot{padding:14px 22px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+  fieldset{border:1px solid var(--line);border-radius:10px;padding:12px 14px 14px;margin:0 0 14px;min-width:0}
+  legend{font-weight:600;font-size:13px;padding:0 6px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px}
+  label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+  label input,label select,label textarea{font:inherit;font-size:15px;color:var(--ink);padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;width:100%}
+  label textarea{min-height:70px;resize:vertical}
+  .calc{background:#fafbfc;border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted);margin-top:10px}
+  .calc b{color:var(--ink)}
+  .filebtns{display:flex;gap:8px;flex-wrap:wrap}
+  .belege{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{background:var(--accent-soft);color:var(--accent);border-radius:20px;padding:5px 10px;font-size:12px;display:flex;gap:6px;align-items:center;max-width:100%}
+  .chip a{color:inherit;cursor:pointer;text-decoration:underline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chip button{border:none;background:none;padding:0 2px;color:inherit;font-size:14px}
+  .person-row{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:8px}
+  .toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:50;max-width:90vw;text-align:center}
+  .toast.show{opacity:1}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.45}
+  .hint ol{margin:6px 0;padding-left:20px}
+  code{background:#f1f3f6;border-radius:4px;padding:1px 5px;font-size:12px;word-break:break-all}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+  @media (max-width: 760px){
+    header{padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));gap:8px}
+    header h1{font-size:16px}
+    #newBtn{display:none}
+    main{padding:12px 12px 100px}
+    .cards{grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px}
+    .card{padding:10px 12px}
+    .card .val{font-size:18px}
+    .card:last-child{grid-column:1 / -1}
+    .toolbar input[type=search]{min-width:0;width:100%;max-width:none;flex-basis:100%}
+    .toolbar select{flex:1}
+    .tablewrap{display:none}
+    .list{display:block}
+    .fab{display:flex;position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;background:var(--accent);color:#fff;border:none;font-size:30px;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(36,87,197,.45);z-index:10;padding:0}
+    dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}
+    dialog form, dialog > .wrap{height:100%}
+    .dlg-head{padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top))}
+    .dlg-body{padding:14px 14px;max-height:none;flex:1;min-height:0}
+    .hide-sm{display:none}
+    .dlg-foot{padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+    .person-row{grid-template-columns:1fr 1fr;}
+    .person-row label:first-child{grid-column:1 / -1}
+  }
+  #setDlg > .wrap{display:flex;flex-direction:column;max-height:inherit}
+</style>
+</head>
+<body>
+<header>
+  <h1>Beihilfe & Krankenkasse</h1>
+  <button id="syncBtn" class="sync">Dropbox verbinden</button>
+  <div class="spacer"></div>
+  <button id="settingsBtn" title="Einstellungen">⚙︎ <span class="hide-sm">Einstellungen</span></button>
+  <button id="newBtn" class="primary">+ Neue Rechnung</button>
+</header>
+
+<main>
+  <div id="banner"></div>
+  <div class="cards" id="cards"></div>
+  <div class="toolbar">
+    <input type="search" id="search" placeholder="Suchen (Arzt, Notiz, Person …)">
+    <select id="yearSel"></select>
+    <select id="personSel"></select>
+    <span class="muted small" id="countInfo"></span>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr>
+        <th>Datum</th><th>Person</th><th>Aussteller</th><th class="num">Betrag</th>
+        <th>Status</th><th class="num">Beihilfe</th><th class="num">PKV</th>
+        <th class="num">Gekürzt</th><th class="num">Eigenanteil</th><th>Belege</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+  <div class="list" id="list"></div>
+  <div id="empty" class="empty" hidden></div>
+</main>
+<button class="fab" id="fab" aria-label="Neue Rechnung">+</button>
+
+<!-- Rechnung bearbeiten -->
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <div class="dlg-head"><h2 id="dlgTitle">Neue Rechnung</h2><button type="button" class="link" data-close>✕</button></div>
+    <div class="dlg-body">
+      <fieldset><legend>Belege (Rechnung, Bescheide)</legend>
+        <div class="filebtns">
+          <button type="button" id="camBtn">📷 Foto aufnehmen</button>
+          <button type="button" id="pickBtn">📄 Datei wählen</button>
+          <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
+          <input type="file" id="fileIn" multiple accept=".pdf,image/*" hidden>
+        </div>
+        <div class="hint" id="fileHint"></div>
+        <div class="belege" id="belegList"></div>
+      </fieldset>
+
+      <fieldset><legend>Rechnung</legend>
+        <div class="grid">
+          <label>Rechnungsdatum *<input type="date" name="datum" required></label>
+          <label>Person<select name="person"></select></label>
+          <label>Aussteller (Arzt, Apotheke …) *<input name="aussteller" required></label>
+          <label>Art<select name="art">
+            <option>Arzt</option><option>Zahnarzt</option><option>Krankenhaus</option><option>Apotheke</option>
+            <option>Heilmittel (Physio etc.)</option><option>Hilfsmittel</option><option>Labor</option><option>Sonstiges</option>
+          </select></label>
+          <label>Rechnungsbetrag (€) *<input type="number" step="0.01" min="0" name="betrag" inputmode="decimal" required></label>
+          <label>Rechnungsnummer<input name="rnr"></label>
+          <label>Zahlungsfrist<input type="date" name="faellig"></label>
+          <label>Bezahlt am<input type="date" name="bezahltAm"></label>
+        </div>
+      </fieldset>
+
+      <fieldset><legend>Beihilfe</legend>
+        <div class="grid">
+          <label>Eingereicht am<input type="date" name="bhEingereicht"></label>
+          <label>Bescheid vom<input type="date" name="bhBescheid"></label>
+          <label>Erstattet (€)<input type="number" step="0.01" min="0" name="bhErstattet" inputmode="decimal"></label>
+        </div>
+      </fieldset>
+
+      <fieldset><legend>Private Krankenversicherung</legend>
+        <div class="grid">
+          <label>Eingereicht am<input type="date" name="pkvEingereicht"></label>
+          <label>Abrechnung vom<input type="date" name="pkvBescheid"></label>
+          <label>Erstattet (€)<input type="number" step="0.01" min="0" name="pkvErstattet" inputmode="decimal"></label>
+        </div>
+        <div class="calc" id="calc"></div>
+      </fieldset>
+
+      <fieldset><legend>Kürzung & Notizen</legend>
+        <div class="grid">
+          <label>Kürzungsgrund<input name="kuerzungGrund" placeholder="z. B. Steigerungsfaktor, Höchstbetrag …"></label>
+          <label>Widerspruch<select name="widerspruch">
+            <option value="">– keiner –</option><option value="geplant">geplant</option>
+            <option value="eingelegt">eingelegt</option><option value="erfolgreich">erfolgreich</option>
+            <option value="abgelehnt">abgelehnt</option><option value="verzichtet">verzichtet / akzeptiert</option>
+          </select></label>
+        </div>
+        <label style="margin-top:10px">Notiz<textarea name="notiz"></textarea></label>
+      </fieldset>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="danger" id="delBtn" style="margin-right:auto">Löschen</button>
+      <button type="button" data-close>Abbrechen</button>
+      <button type="submit" class="primary" id="saveBtn">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Einstellungen -->
+<dialog id="setDlg">
+ <div class="wrap">
+  <div class="dlg-head"><h2>Einstellungen</h2><button type="button" class="link" data-close>✕</button></div>
+  <div class="dlg-body">
+    <fieldset><legend>Dropbox</legend>
+      <div id="dbxStatus" class="row"></div>
+      <label style="margin-top:12px">Ordner in Dropbox<input id="rootIn" autocomplete="off" spellcheck="false" placeholder="/Beihilfe-Krankenkasse"></label>
+      <label style="margin-top:10px">App-Key (aus der Dropbox-App-Konsole)<input id="appKeyIn" autocomplete="off" spellcheck="false" placeholder="z. B. a1b2c3d4e5f6g7h"></label>
+      <div class="hint">
+        Einmalig einrichten:
+        <ol>
+          <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">dropbox.com/developers/apps/create</a> öffnen → <b>Scoped access</b> → <b>Full Dropbox</b> → Name z. B. <i>Beihilfe-Tracker-MG</i> (muss weltweit eindeutig sein).</li>
+          <li>Reiter <b>Permissions</b>: <code>files.metadata.read</code>, <code>files.content.read</code> und <code>files.content.write</code> anhaken → <b>Submit</b>.</li>
+          <li>Reiter <b>Settings</b> → <b>OAuth 2 / Redirect URIs</b>: diese Adresse eintragen und <b>Add</b>:<br><code id="redirUri"></code></li>
+          <li>Den <b>App key</b> von dort oben hier einfügen und <b>Mit Dropbox verbinden</b> drücken.</li>
+        </ol>
+        Die App arbeitet nur im unten eingetragenen Ordner. Dort liegen <b>daten.json</b>, <b>Belege/</b> und täglich eine Sicherung unter <b>Backups/</b>.
+      </div>
+    </fieldset>
+    <fieldset><legend>Personen & Erstattungssätze</legend>
+      <div class="hint" style="margin:0 0 10px">Die Sätze werden genutzt, um die erwartete Erstattung zu berechnen und Kürzungen zu erkennen (z. B. Beamter 50 / 50, Ehepartner 70 / 30, Kinder 80 / 20).</div>
+      <div id="personList"></div>
+      <button type="button" id="addPerson">+ Person hinzufügen</button>
+    </fieldset>
+    <fieldset><legend>Fristen</legend>
+      <div class="grid">
+        <label>Widerspruchsfrist (Monate ab Bescheid)<input type="number" min="0" id="setFrist"></label>
+        <label>Erinnern, wenn Erstattung länger aussteht als (Tage)<input type="number" min="0" id="setWait"></label>
+      </div>
+    </fieldset>
+    <fieldset><legend>Bisherige Daten übernehmen</legend>
+      <div class="hint" style="margin:0 0 10px">Am PC: hier die alte <b>daten.json</b> und alle Dateien aus dem alten Ordner <b>Belege</b> auf einmal auswählen. Die Rechnungen werden übernommen (bestehende bleiben erhalten), die Belege nach Dropbox hochgeladen.</div>
+      <button type="button" id="migrateBtn">Daten & Belege auswählen …</button>
+      <input type="file" id="migrateIn" multiple accept=".json,.pdf,image/*" hidden>
+      <div class="hint" id="migrateInfo"></div>
+    </fieldset>
+    <fieldset><legend>Datensicherung</legend>
+      <div class="row">
+        <button type="button" id="exportBtn">Daten exportieren (JSON)</button>
+        <button type="button" id="exportCsvBtn">Als CSV (Excel) exportieren</button>
+        <button type="button" id="importBtn">Daten importieren (ersetzt alles)</button>
+        <input type="file" id="importIn" accept=".json" hidden>
+      </div>
+    </fieldset>
+  </div>
+  <div class="dlg-foot"><button type="button" data-close>Abbrechen</button><button type="button" class="primary" id="saveSettings">Übernehmen</button></div>
+ </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===================== Hilfen ===================== */
+const $ = id => document.getElementById(id);
+const eur = n => (n==null || isNaN(n)) ? '–' : n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const num = v => (v===''||v==null) ? null : Number(v);
+const todayISO = () => { const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+const nowISO = () => new Date().toISOString();
+const fmtDate = s => s ? new Date(s+'T00:00').toLocaleDateString('de-DE') : '';
+const daysBetween = (a,b) => Math.round((new Date(b+'T00:00') - new Date(a+'T00:00'))/86400000);
+const addMonths = (s,m) => { const d=new Date(s+'T00:00'); d.setMonth(d.getMonth()+m); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+const esc = s => String(s??'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
+const cleanName = s => String(s).replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim();
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),3800); }
+
+/* ===================== Lokaler Speicher (IndexedDB) ===================== */
+const idb = {
+  db: null,
+  open(){ return this.db ? Promise.resolve(this.db) : new Promise((res,rej)=>{
+    const r = indexedDB.open('beihilfe-app',1);
+    r.onupgradeneeded = ()=> r.result.createObjectStore('kv');
+    r.onsuccess = ()=>{ this.db=r.result; res(this.db); };
+    r.onerror = ()=> rej(r.error);
+  });},
+  async get(k){ const db=await this.open(); return new Promise((res,rej)=>{ const t=db.transaction('kv').objectStore('kv').get(k); t.onsuccess=()=>res(t.result); t.onerror=()=>rej(t.error); }); },
+  async set(k,v){ const db=await this.open(); return new Promise((res,rej)=>{ const t=db.transaction('kv','readwrite'); t.objectStore('kv').put(v,k); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); },
+  async del(k){ const db=await this.open(); return new Promise((res,rej)=>{ const t=db.transaction('kv','readwrite'); t.objectStore('kv').delete(k); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); }
+};
+
+/* ===================== Datenmodell ===================== */
+const defaultData = () => ({
+  version: 2,
+  settings: { personen: [{ id: uid(), name: 'Ich', beihilfe: 50, pkv: 50 }], fristMonate: 1, warteTage: 42 },
+  settingsGeaendert: null,
+  rechnungen: [],
+  geloescht: {}
+});
+let data = defaultData();
+
+function normalize(d){
+  d = d || {};
+  const def = defaultData();
+  d.version = 2;
+  d.settings = Object.assign(def.settings, d.settings || {});
+  if (!d.settings.personen?.length) d.settings.personen = def.settings.personen;
+  d.rechnungen = d.rechnungen || [];
+  d.geloescht = d.geloescht || {};
+  if (d.settingsGeaendert === undefined) d.settingsGeaendert = null;
+  return d;
+}
+
+/* Zwei Stände zusammenführen (PC + Handy): je Rechnung gewinnt die zuletzt geänderte,
+   Löschungen werden über "geloescht" (ID → Zeitpunkt) weitergegeben. Bei Gleichstand gewinnt bei Rechnungen a. */
+function merge(a, b){
+  a = normalize(structuredClone(a)); b = normalize(structuredClone(b));
+  const tomb = {...b.geloescht};
+  for (const [k,v] of Object.entries(a.geloescht)) if (!tomb[k] || v > tomb[k]) tomb[k] = v;
+  const map = new Map();
+  for (const r of b.rechnungen) map.set(r.id, r);
+  for (const r of a.rechnungen){ const cur = map.get(r.id); if (!cur || (r.geaendert||'') >= (cur.geaendert||'')) map.set(r.id, r); }
+  const rechnungen = [...map.values()].filter(r => !(tomb[r.id] && tomb[r.id] >= (r.geaendert||'')));
+  const useA = (a.settingsGeaendert||'') > (b.settingsGeaendert||'');   // Gleichstand/unbekannt → b (Dropbox bzw. Importdatei)
+  return { version:2, settings: useA ? a.settings : b.settings,
+           settingsGeaendert: useA ? a.settingsGeaendert : b.settingsGeaendert,
+           rechnungen, geloescht: tomb };
+}
+const canon = d => JSON.stringify(normalize(structuredClone(d)), null, 2);
+
+/* ===================== Dropbox ===================== */
+const REDIRECT_URI = location.origin + location.pathname;
+const DBX = {
+  auth: null,          // {access, exp, refresh}
+  appKey: '',
+  root: '/Beihilfe-Krankenkasse',
+  get connected(){ return !!(this.auth && this.auth.refresh); },
+  async load(){ this.auth = await idb.get('auth').catch(()=>null); this.appKey = (await idb.get('appKey').catch(()=>'')) || ''; const r = await idb.get('root').catch(()=>null); if (r != null) this.root = r; },
+  b64url(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); },
+  async login(){
+    if (!this.appKey){ toast('Bitte zuerst den App-Key in den Einstellungen eintragen.'); openSettings(); return; }
+    const verifier = this.b64url(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge = this.b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const state = uid();
+    localStorage.setItem('dbx_pkce', JSON.stringify({verifier, state}));
+    const p = new URLSearchParams({ client_id:this.appKey, response_type:'code', code_challenge:challenge,
+      code_challenge_method:'S256', token_access_type:'offline', redirect_uri:REDIRECT_URI, state });
+    location.href = 'https://www.dropbox.com/oauth2/authorize?' + p;
+  },
+  async handleRedirect(){
+    const q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return false;
+    history.replaceState(null, '', location.pathname);
+    if (q.has('error')){ toast('Dropbox-Anmeldung abgebrochen.'); return false; }
+    const saved = JSON.parse(localStorage.getItem('dbx_pkce') || 'null');
+    localStorage.removeItem('dbx_pkce');
+    if (!saved || saved.state !== q.get('state')){ toast('Anmeldung ungültig – bitte erneut verbinden.'); return false; }
+    const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method:'POST',
+      body: new URLSearchParams({ code:q.get('code'), grant_type:'authorization_code', code_verifier:saved.verifier,
+                                  client_id:this.appKey, redirect_uri:REDIRECT_URI }) });
+    const j = await r.json();
+    if (!r.ok){ toast('Dropbox-Anmeldung fehlgeschlagen: ' + (j.error_description || j.error || r.status)); return false; }
+    this.auth = { access:j.access_token, exp:Date.now() + j.expires_in*1000, refresh:j.refresh_token };
+    await idb.set('auth', this.auth);
+    return true;
+  },
+  async logout(){
+    try{ if (this.auth) await this.rpc('auth/token/revoke', null); }catch(e){}
+    this.auth = null; await idb.del('auth');
+  },
+  async token(force){
+    if (!this.auth) throw new Error('nicht verbunden');
+    if (!force && this.auth.access && Date.now() < this.auth.exp - 60000) return this.auth.access;
+    const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method:'POST',
+      body: new URLSearchParams({ grant_type:'refresh_token', refresh_token:this.auth.refresh, client_id:this.appKey }) });
+    if (!r.ok){
+      if (r.status === 400 || r.status === 401){ this.auth = null; await idb.del('auth'); const e = new Error('Dropbox-Anmeldung abgelaufen – bitte neu verbinden.'); e.authLost = true; throw e; }
+      throw new Error('Token-Fehler ' + r.status);
+    }
+    const j = await r.json();
+    this.auth.access = j.access_token; this.auth.exp = Date.now() + j.expires_in*1000;
+    await idb.set('auth', this.auth);
+    return this.auth.access;
+  },
+  // JSON für den Dropbox-API-Arg-Header (Umlaute müssen als \uXXXX kodiert werden)
+  hdr(obj){ return JSON.stringify(obj).replace(/[\u007f-￿]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4)); },
+  async call(url, opts, retried){
+    const tok = await this.token(retried);
+    opts.headers = Object.assign({ Authorization: 'Bearer ' + tok }, opts.headers || {});
+    const r = await fetch(url, opts);
+    if (r.status === 401 && !retried) return this.call(url, opts, true);
+    if (r.status === 429){ await new Promise(s=>setTimeout(s, 1500)); return this.call(url, opts, retried); }
+    return r;
+  },
+  async rpc(path, args){
+    const r = await this.call('https://api.dropboxapi.com/2/' + path, { method:'POST',
+      headers: args ? {'Content-Type':'application/json'} : {}, body: args ? JSON.stringify(args) : undefined });
+    const txt = await r.text();
+    let j = null; try{ j = txt ? JSON.parse(txt) : null; }catch(e){}
+    if (!r.ok){ const e = new Error((j && j.error_summary) || txt || ('HTTP ' + r.status)); e.status = r.status; e.summary = (j && j.error_summary) || ''; throw e; }
+    return j;
+  },
+  async meta(path){
+    try{ return await this.rpc('files/get_metadata', {path}); }
+    catch(e){ if (e.status === 409 && e.summary.includes('not_found')) return null; throw e; }
+  },
+  async downloadText(pathOrRev){
+    const r = await this.call('https://content.dropboxapi.com/2/files/download', { method:'POST', headers:{'Dropbox-API-Arg': this.hdr({path:pathOrRev})} });
+    if (!r.ok) throw new Error('Download fehlgeschlagen (' + r.status + ')');
+    return r.text();
+  },
+  async upload(path, body, mode, autorename){
+    const r = await this.call('https://content.dropboxapi.com/2/files/upload', { method:'POST',
+      headers:{'Content-Type':'application/octet-stream', 'Dropbox-API-Arg': this.hdr({path, mode, autorename:!!autorename, mute:true})}, body });
+    const txt = await r.text();
+    let j = null; try{ j = JSON.parse(txt); }catch(e){}
+    if (!r.ok){ const e = new Error((j && j.error_summary) || txt || ('HTTP ' + r.status)); e.status = r.status; e.summary = (j && j.error_summary) || ''; throw e; }
+    return j;
+  },
+  async tempLink(path){ return (await this.rpc('files/get_temporary_link', {path})).link; }
+};
+
+/* ===================== Synchronisierung ===================== */
+const P = x => (DBX.root || '') + x;   // Pfad im Dropbox-Ordner der App
+let syncState = 'local';   // local | busy | ok | offline | error
+let syncMsg = '';
+let dirty = false, remoteRev = null, syncing = null, syncAgain = false;
+
+async function saveLocal(){ await idb.set('data', data); await idb.set('dirty', dirty); await idb.set('rev', remoteRev); }
+
+function setSync(state, msg){ syncState = state; syncMsg = msg || ''; renderSync(); }
+
+async function sync(){
+  if (!DBX.connected){ setSync('local'); return; }
+  if (syncing){ syncAgain = true; return syncing; }
+  syncing = (async () => {
+    setSync('busy');
+    try{
+      for (let attempt = 0; attempt < 3; attempt++){
+        const m = await DBX.meta(P('/daten.json'));
+        let remote = null;
+        if (m){
+          remote = m.rev === remoteRev && !dirty ? null : normalize(JSON.parse(await DBX.downloadText('rev:' + m.rev)));
+        }
+        if (!m){
+          // Noch keine Datei in Dropbox: nur anlegen, wenn hier schon etwas erfasst wurde
+          if (!data.rechnungen.length && !data.settingsGeaendert){ remoteRev = null; dirty = false; break; }
+        }
+        const merged = remote ? merge(data, remote) : data;
+        const changedVsRemote = !m || (remote ? canon(merged) !== canon(remote) : dirty);
+        const changedLocal = remote ? canon(merged) !== canon(data) : false;
+        data = normalize(merged);
+        if (changedLocal){ fillSelects(); render(); }
+        if (!changedVsRemote){ remoteRev = m.rev; dirty = false; break; }
+        try{
+          const res = await DBX.upload(P('/daten.json'), canon(data), m ? {'.tag':'update', update:m.rev} : {'.tag':'add'}, false);
+          remoteRev = res.rev; dirty = false;
+          await backupIfDue();
+          break;
+        }catch(e){
+          if (e.status === 409 && e.summary.includes('conflict')) continue;   // jemand war schneller → neu zusammenführen
+          throw e;
+        }
+      }
+      await saveLocal();
+      setSync('ok');
+    }catch(e){
+      await saveLocal();
+      if (e.authLost){ setSync('error', e.message); toast(e.message); }
+      else if (!navigator.onLine || e instanceof TypeError){ setSync('offline'); }
+      else { setSync('error', e.message); toast('Dropbox: ' + e.message); }
+    }finally{
+      syncing = null;
+      if (syncAgain){ syncAgain = false; sync(); }
+    }
+  })();
+  return syncing;
+}
+
+async function backupIfDue(){
+  const last = await idb.get('lastBackup').catch(()=>null);
+  if (last === todayISO()) return;
+  try{
+    await DBX.upload(P('/Backups/daten-') + todayISO() + '.json', canon(data), {'.tag':'overwrite'}, false);
+    await idb.set('lastBackup', todayISO());
+  }catch(e){ /* Sicherung ist nicht kritisch */ }
+}
+
+let saveTimer = null;
+async function save(){
+  dirty = true;
+  await saveLocal();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(sync, 400);
+}
+
+/* ===================== Berechnung ===================== */
+const person = id => data.settings.personen.find(p=>p.id===id) || data.settings.personen[0];
+function calc(r){
+  const p = person(r.person) || {beihilfe:50,pkv:50,name:'?'};
+  const betrag = r.betrag || 0;
+  const bhSoll = betrag * p.beihilfe/100, pkvSoll = betrag * p.pkv/100;
+  const bhCut = r.bhErstattet!=null ? Math.max(0, bhSoll - r.bhErstattet) : 0;
+  const pkvCut = r.pkvErstattet!=null ? Math.max(0, pkvSoll - r.pkvErstattet) : 0;
+  const cut = bhCut + pkvCut;
+  const eigen = betrag - (r.bhErstattet||0) - (r.pkvErstattet||0);
+  const today = todayISO();
+  const unpaid = !r.bezahltAm;
+  const overdue = unpaid && r.faellig && r.faellig < today;
+  const submitBh = p.beihilfe>0 && !r.bhEingereicht;
+  const submitPkv = p.pkv>0 && !r.pkvEingereicht;
+  const waitBh = p.beihilfe>0 && r.bhEingereicht && r.bhErstattet==null;
+  const waitPkv = p.pkv>0 && r.pkvEingereicht && r.pkvErstattet==null;
+  const waitLong = (waitBh && daysBetween(r.bhEingereicht,today) > data.settings.warteTage) ||
+                   (waitPkv && daysBetween(r.pkvEingereicht,today) > data.settings.warteTage);
+  const gekuerzt = cut > 0.005;
+  let frist = null;
+  const offeneWid = !r.widerspruch || r.widerspruch==='geplant';
+  if (gekuerzt && offeneWid){
+    const ds = [];
+    if (bhCut>0.005 && r.bhBescheid) ds.push(addMonths(r.bhBescheid, data.settings.fristMonate));
+    if (pkvCut>0.005 && r.pkvBescheid) ds.push(addMonths(r.pkvBescheid, data.settings.fristMonate));
+    if (ds.length) frist = ds.sort()[0];
+  }
+  const fristAktiv = frist && frist >= today;
+  const done = !unpaid && !submitBh && !submitPkv && !waitBh && !waitPkv;
+  return {p,bhSoll,pkvSoll,bhCut,pkvCut,cut,eigen,unpaid,overdue,submitBh,submitPkv,submit:submitBh||submitPkv,
+          waitBh,waitPkv,wait:waitBh||waitPkv,waitLong,gekuerzt,frist,fristAktiv,done};
+}
+
+/* ===================== Darstellung ===================== */
+let filter = 'alle';
+const FILTERS = {
+  alle:      {lbl:'Alle Rechnungen', test:()=>true},
+  zahlen:    {lbl:'Zu bezahlen', test:c=>c.unpaid},
+  einreichen:{lbl:'Noch einreichen', test:c=>c.submit},
+  warten:    {lbl:'Warte auf Erstattung', test:c=>c.wait},
+  gekuerzt:  {lbl:'Gekürzt', test:c=>c.gekuerzt},
+  erledigt:  {lbl:'Erledigt', test:c=>c.done}
+};
+
+function fillSelects(){
+  const years = [...new Set(data.rechnungen.map(r=>(r.datum||'').slice(0,4)).filter(Boolean))].sort().reverse();
+  const ys = $('yearSel'), cur = ys.value;
+  ys.innerHTML = '<option value="">Alle Jahre</option>' + years.map(y=>`<option>${y}</option>`).join('');
+  if (years.includes(cur)) ys.value = cur;
+  const ps = $('personSel'), curP = ps.value;
+  ps.innerHTML = '<option value="">Alle Personen</option>' + data.settings.personen.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  ps.value = data.settings.personen.some(p=>p.id===curP) ? curP : '';
+  ps.style.display = data.settings.personen.length>1 ? '' : 'none';
+}
+
+function renderSync(){
+  const b = $('syncBtn');
+  const map = {
+    local:   ['Dropbox verbinden', 'sync'],
+    busy:    ['⟳ Synchronisiere …', 'sync busy'],
+    ok:      ['● Dropbox', 'sync ok'],
+    offline: [dirty ? '○ Offline – wird später übertragen' : '○ Offline', 'sync off'],
+    error:   ['⚠ Dropbox-Fehler', 'sync']
+  };
+  if (!DBX.connected && syncState !== 'busy'){ b.textContent = 'Dropbox verbinden'; b.className = 'sync'; }
+  else { b.textContent = map[syncState][0]; b.className = map[syncState][1]; }
+  b.title = syncMsg || (DBX.connected ? 'Tippen zum Synchronisieren' : '');
+
+  const banner = $('banner');
+  if (!DBX.connected){
+    banner.innerHTML = `<div class="banner"><span>${DBX.appKey
+      ? 'Die Daten liegen gerade nur auf diesem Gerät. Bitte <b>mit Dropbox verbinden</b>, damit PC und Handy dieselben Daten sehen.'
+      : 'Einmalig einrichten: In den <b>Einstellungen</b> den Dropbox-App-Key eintragen und verbinden. Bis dahin werden die Daten nur auf diesem Gerät gespeichert.'}</span>
+      <button class="primary" id="bannerBtn">${DBX.appKey ? 'Mit Dropbox verbinden' : 'Einrichten'}</button></div>`;
+    $('bannerBtn').onclick = () => DBX.appKey ? DBX.login() : openSettings();
+  } else banner.innerHTML = '';
+}
+
+function badges(r, c){
+  const b = [];
+  if (c.unpaid) b.push(`<span class="badge b-pay">${c.overdue?'Überfällig':'Zu bezahlen'}</span>`);
+  if (c.submit) b.push(`<span class="badge b-submit">Einreichen: ${[c.submitBh&&'BH',c.submitPkv&&'PKV'].filter(Boolean).join(' + ')}</span>`);
+  if (c.wait) b.push(`<span class="badge b-wait">${c.waitLong?'Lange offen':'Warte'}: ${[c.waitBh&&'BH',c.waitPkv&&'PKV'].filter(Boolean).join(' + ')}</span>`);
+  if (c.gekuerzt) b.push(`<span class="badge b-cut">Gekürzt${c.fristAktiv?' · Frist '+fmtDate(c.frist):''}${r.widerspruch&&r.widerspruch!=='geplant'?' · Widerspr. '+esc(r.widerspruch):''}</span>`);
+  if (c.done && !c.gekuerzt) b.push('<span class="badge b-done">Erledigt</span>');
+  return b.join('');
+}
+
+function render(){
+  renderSync();
+  const q = $('search').value.trim().toLowerCase();
+  const year = $('yearSel').value;
+  const pid = $('personSel').value;
+
+  const base = data.rechnungen
+    .filter(r => !year || (r.datum||'').startsWith(year))
+    .filter(r => !pid || r.person===pid)
+    .map(r => ({r, c:calc(r)}));
+
+  const sum = (arr,f)=>arr.reduce((a,x)=>a+f(x),0);
+  const zahlen = base.filter(x=>x.c.unpaid), einr = base.filter(x=>x.c.submit), wart = base.filter(x=>x.c.wait),
+        gek = base.filter(x=>x.c.gekuerzt), fristen = base.filter(x=>x.c.fristAktiv);
+  const offenErst = sum(wart, x => (x.c.waitBh?x.c.bhSoll:0) + (x.c.waitPkv?x.c.pkvSoll:0));
+  const cards = [
+    {k:'zahlen', lbl:'Zu bezahlen', val:eur(sum(zahlen,x=>x.r.betrag||0)), sub:`${zahlen.length} Rechnung(en)` + (zahlen.some(x=>x.c.overdue)?` · ${zahlen.filter(x=>x.c.overdue).length} überfällig`:''), warn:zahlen.some(x=>x.c.overdue)},
+    {k:'einreichen', lbl:'Noch einreichen', val:einr.length, sub:`Beihilfe ${einr.filter(x=>x.c.submitBh).length} · PKV ${einr.filter(x=>x.c.submitPkv).length}`},
+    {k:'warten', lbl:'Erwartete Erstattung', val:eur(offenErst), sub:`${wart.length} Rechnung(en)` + (wart.some(x=>x.c.waitLong)?` · ${wart.filter(x=>x.c.waitLong).length} lange offen`:''), warn:wart.some(x=>x.c.waitLong)},
+    {k:'gekuerzt', lbl:'Kürzungen', val:eur(sum(gek,x=>x.c.cut)), sub: fristen.length ? `${fristen.length} Widerspruchsfrist(en) laufen` : `${gek.length} Rechnung(en)`, warn:fristen.length>0},
+    {k:'alle', lbl:'Eigenanteil' + (year?' '+year:''), val:eur(sum(base.filter(x=>!x.c.wait&&!x.c.submit),x=>x.c.eigen)), sub:`Gesamt ${eur(sum(base,x=>x.r.betrag||0))} an Rechnungen`}
+  ];
+  $('cards').innerHTML = cards.map(c=>`<div class="card ${c.warn?'warn':''} ${filter===c.k?'active':''}" data-f="${c.k}"><div class="lbl">${c.lbl}</div><div class="val">${c.val}</div><div class="sub">${c.sub}</div></div>`).join('');
+
+  let rows = base.filter(x => FILTERS[filter].test(x.c));
+  if (q) rows = rows.filter(x => [x.r.aussteller,x.r.notiz,x.r.art,x.r.rnr,x.r.kuerzungGrund,x.c.p.name].join(' ').toLowerCase().includes(q));
+  rows.sort((a,b)=> (b.r.datum||'').localeCompare(a.r.datum||''));
+
+  $('countInfo').textContent = `${FILTERS[filter].lbl}: ${rows.length}`;
+  const empty = $('empty');
+  empty.hidden = rows.length>0;
+  empty.innerHTML = data.rechnungen.length ? 'Keine Rechnungen in dieser Ansicht.' : 'Noch keine Rechnungen. Über <b>+</b> eine neue Rechnung erfassen.';
+
+  const erst = (val, soll, eing, wait, aktiv) => {
+    if (!aktiv) return '<span class="muted">–</span>';
+    if (val!=null) return eur(val);
+    if (wait) return `<span class="muted small">eingereicht ${fmtDate(eing)}</span>`;
+    return `<span class="muted small">erw. ${eur(soll)}</span>`;
+  };
+
+  $('tbody').innerHTML = rows.map(({r,c})=>`<tr data-id="${esc(r.id)}">
+      <td>${fmtDate(r.datum)}</td>
+      <td>${esc(c.p.name)}</td>
+      <td>${esc(r.aussteller)}<div class="muted small">${esc(r.art||'')}</div></td>
+      <td class="num">${eur(r.betrag)}</td>
+      <td>${badges(r,c)}</td>
+      <td class="num">${erst(r.bhErstattet,c.bhSoll,r.bhEingereicht,c.waitBh,c.p.beihilfe>0)}</td>
+      <td class="num">${erst(r.pkvErstattet,c.pkvSoll,r.pkvEingereicht,c.waitPkv,c.p.pkv>0)}</td>
+      <td class="num ${c.gekuerzt?'neg':''}">${c.gekuerzt?eur(c.cut):'<span class="muted">–</span>'}</td>
+      <td class="num">${(c.wait||c.submit)?'<span class="muted small">offen</span>':eur(c.eigen)}</td>
+      <td>${(r.belege||[]).length?'📎 '+r.belege.length:''}</td>
+    </tr>`).join('');
+
+  $('list').innerHTML = rows.map(({r,c})=>{
+    const meta = [];
+    if (c.p.beihilfe>0) meta.push('BH: ' + (r.bhErstattet!=null ? eur(r.bhErstattet) : 'erw. ' + eur(c.bhSoll)));
+    if (c.p.pkv>0) meta.push('PKV: ' + (r.pkvErstattet!=null ? eur(r.pkvErstattet) : 'erw. ' + eur(c.pkvSoll)));
+    if (c.unpaid && r.faellig) meta.push('fällig ' + fmtDate(r.faellig));
+    if (c.gekuerzt) meta.push(`<span class="neg">gekürzt ${eur(c.cut)}</span>`);
+    if ((r.belege||[]).length) meta.push('📎 ' + r.belege.length);
+    return `<div class="item" data-id="${esc(r.id)}">
+      <div class="top"><span class="muted small">${fmtDate(r.datum)} · ${esc(c.p.name)}</span><span class="amt">${eur(r.betrag)}</span></div>
+      <div class="who">${esc(r.aussteller)}</div>
+      <div>${badges(r,c)}</div>
+      <div class="meta">${meta.map(m=>`<span>${m}</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ===================== Bearbeiten ===================== */
+const dlg = $('dlg'), form = $('form');
+let editId = null, pendingFiles = [], editBelege = [];
+const FIELDS = ['datum','person','aussteller','art','betrag','rnr','faellig','bezahltAm','bhEingereicht','bhBescheid','bhErstattet','pkvEingereicht','pkvBescheid','pkvErstattet','kuerzungGrund','widerspruch','notiz'];
+const NUMS = ['betrag','bhErstattet','pkvErstattet'];
+
+function openEditor(id){
+  editId = id; pendingFiles = [];
+  const r = id ? data.rechnungen.find(x=>x.id===id) : {datum:todayISO(), person:data.settings.personen[0].id, art:'Arzt'};
+  if (!r) return;
+  editBelege = [...(r.belege||[])];
+  form.person.innerHTML = data.settings.personen.map(p=>`<option value="${p.id}">${esc(p.name)} (${p.beihilfe}% / ${p.pkv}%)</option>`).join('');
+  FIELDS.forEach(f => form[f].value = r[f] ?? '');
+  $('dlgTitle').textContent = id ? 'Rechnung bearbeiten' : 'Neue Rechnung';
+  $('delBtn').style.display = id ? '' : 'none';
+  $('fileHint').textContent = DBX.connected ? 'Belege werden in Dropbox unter „Belege“ gespeichert. Fotos werden automatisch verkleinert.' : 'Zum Speichern von Belegen bitte zuerst mit Dropbox verbinden.';
+  renderBelege(); updateCalc();
+  dlg.showModal();
+  dlg.querySelector('.dlg-body').scrollTop = 0;
+}
+
+function readForm(){
+  const r = {};
+  FIELDS.forEach(f => { const v = form[f].value; r[f] = NUMS.includes(f) ? num(v) : (v || null); });
+  return r;
+}
+
+function updateCalc(){
+  const r = readForm(); const c = calc(r);
+  const parts = [`Erwartet: Beihilfe <b>${eur(c.bhSoll)}</b> (${c.p.beihilfe}%) + PKV <b>${eur(c.pkvSoll)}</b> (${c.p.pkv}%)`];
+  if (r.bhErstattet!=null || r.pkvErstattet!=null){
+    parts.push(`Kürzung: <b class="${c.gekuerzt?'neg':''}">${eur(c.cut)}</b>`);
+    parts.push(`Eigenanteil bisher: <b>${eur(c.eigen)}</b>`);
+  }
+  if (c.frist) parts.push(`Widerspruchsfrist bis <b class="${c.fristAktiv?'neg':''}">${fmtDate(c.frist)}</b>${c.fristAktiv?'':' (abgelaufen)'}`);
+  $('calc').innerHTML = parts.join(' · ');
+}
+form.addEventListener('input', updateCalc);
+
+function renderBelege(){
+  const items = editBelege.map((b,i)=>`<span class="chip"><a data-open="${esc(b)}">${esc(b)}</a><button type="button" data-rm="${i}" title="Verknüpfung entfernen">✕</button></span>`)
+    .concat(pendingFiles.map((f,i)=>`<span class="chip">⏳ ${esc(f.name)}<button type="button" data-rmp="${i}">✕</button></span>`));
+  $('belegList').innerHTML = items.join('');
+}
+$('camBtn').onclick = () => $('camIn').click();
+$('pickBtn').onclick = () => $('fileIn').click();
+['camIn','fileIn'].forEach(id => $(id).addEventListener('change', e => {
+  for (const f of e.target.files){
+    // Kamerafotos heißen oft nur "image.jpg" – sprechenden Namen vergeben
+    const named = /^(image|IMG|PXL|photo)[-_\d.]*\.(jpe?g|png|heic|webp)$/i.test(f.name) || id==='camIn'
+      ? new File([f], 'Foto-' + new Date().toTimeString().slice(0,8).replace(/:/g,'') + '.jpg', {type:f.type}) : f;
+    pendingFiles.push(named);
+  }
+  e.target.value=''; renderBelege();
+}));
+$('belegList').addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.rm!=null){ editBelege.splice(+t.dataset.rm,1); renderBelege(); }
+  else if (t.dataset.rmp!=null){ pendingFiles.splice(+t.dataset.rmp,1); renderBelege(); }
+  else if (t.dataset.open) openBeleg(t.dataset.open);
+});
+
+async function openBeleg(name){
+  if (!DBX.connected){ toast('Bitte zuerst mit Dropbox verbinden.'); return; }
+  const win = window.open('about:blank', '_blank');   // sofort öffnen, sonst blockiert der Popup-Blocker
+  try{
+    const link = await DBX.tempLink(P('/Belege/' + name));
+    if (win) win.location.href = link; else location.href = link;
+  }catch(e){ if (win) win.close(); toast('Beleg nicht gefunden: ' + name); }
+}
+
+// Fotos verkleinern (Handykameras liefern oft 4–8 MB)
+async function shrinkImage(file){
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900*1024) return file;
+  try{
+    const bmp = await createImageBitmap(file, { imageOrientation:'from-image' });
+    const max = 2400, s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width*s); cv.height = Math.round(bmp.height*s);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.(png|webp)$/i, '.jpg'), {type:'image/jpeg'});
+  }catch(e){ return file; }
+}
+
+async function uploadBeleg(file, prefix){
+  const f = await shrinkImage(file);
+  const name = prefix ? `${prefix}_${cleanName(f.name)}` : cleanName(f.name);
+  const res = await DBX.upload(P('/Belege/' + name), f, {'.tag':'add'}, true);
+  return res.name;
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const r = readForm();
+  if (!r.datum || !r.aussteller || r.betrag==null){ toast('Bitte Datum, Aussteller und Betrag ausfüllen.'); return; }
+  const btn = $('saveBtn');
+  if (pendingFiles.length){
+    if (!DBX.connected){ toast('Belege können erst nach dem Verbinden mit Dropbox gespeichert werden.'); return; }
+    btn.disabled = true; btn.textContent = 'Lade Belege hoch …';
+    try{
+      const prefix = `${r.datum}_${cleanName(r.aussteller).slice(0,40)}`;
+      while (pendingFiles.length){ editBelege.push(await uploadBeleg(pendingFiles[0], prefix)); pendingFiles.shift(); renderBelege(); }
+    }catch(err){
+      toast('Hochladen fehlgeschlagen' + (navigator.onLine ? ': ' + err.message : ' – keine Internetverbindung.'));
+      btn.disabled = false; btn.textContent = 'Speichern'; return;
+    }
+    btn.disabled = false; btn.textContent = 'Speichern';
+  }
+  r.belege = editBelege;
+  r.geaendert = nowISO();
+  if (editId){ Object.assign(data.rechnungen.find(x=>x.id===editId), r); }
+  else { r.id = uid(); r.erstellt = r.geaendert; data.rechnungen.push(r); }
+  await save();
+  dlg.close(); fillSelects(); render(); toast('Gespeichert');
+});
+
+$('delBtn').onclick = async () => {
+  if (!confirm('Diese Rechnung wirklich löschen? (Die Belege bleiben in Dropbox erhalten.)')) return;
+  data.rechnungen = data.rechnungen.filter(x=>x.id!==editId);
+  data.geloescht[editId] = nowISO();
+  await save(); dlg.close(); fillSelects(); render(); toast('Gelöscht');
+};
+
+/* ===================== Einstellungen ===================== */
+const setDlg = $('setDlg');
+let tmpPersonen = [];
+function openSettings(){
+  tmpPersonen = data.settings.personen.map(p=>({...p}));
+  $('setFrist').value = data.settings.fristMonate;
+  $('setWait').value = data.settings.warteTage;
+  $('appKeyIn').value = DBX.appKey;
+  $('rootIn').value = DBX.root;
+  $('redirUri').textContent = REDIRECT_URI;
+  $('migrateInfo').textContent = '';
+  renderDbxStatus(); renderPersonen();
+  if (!setDlg.open) setDlg.showModal();
+}
+function renderDbxStatus(){
+  $('dbxStatus').innerHTML = DBX.connected
+    ? `<span class="badge b-done">Verbunden</span><button type="button" id="syncNow">Jetzt synchronisieren</button><button type="button" class="danger" id="dbxOut">Trennen</button>`
+    : `<span class="badge b-pay">Nicht verbunden</span><button type="button" class="primary" id="dbxIn">Mit Dropbox verbinden</button>`;
+  if (DBX.connected){
+    $('syncNow').onclick = async () => { await sync(); toast(syncState==='ok' ? 'Synchronisiert' : 'Synchronisieren fehlgeschlagen'); };
+    $('dbxOut').onclick = async () => { if (!confirm('Verbindung zu Dropbox auf diesem Gerät trennen? Die Daten in Dropbox bleiben erhalten.')) return; await DBX.logout(); setSync('local'); renderDbxStatus(); };
+  } else {
+    $('dbxIn').onclick = async () => { await storeAppKey(); DBX.login(); };
+  }
+}
+async function storeAppKey(){
+  const k = $('appKeyIn').value.trim();
+  if (k !== DBX.appKey){ DBX.appKey = k; await idb.set('appKey', k); }
+  let r = $('rootIn').value.trim().replace(/\\/g,'/').replace(/\/+$/,'');
+  if (r && !r.startsWith('/')) r = '/' + r;
+  if (r !== DBX.root){ DBX.root = r; await idb.set('root', r); remoteRev = null; if (DBX.connected) setTimeout(sync, 100); }
+}
+function renderPersonen(){
+  $('personList').innerHTML = tmpPersonen.map((p,i)=>`
+    <div class="person-row">
+      <label>Name<input data-i="${i}" data-k="name" value="${esc(p.name)}"></label>
+      <label>Beihilfe %<input type="number" min="0" max="100" data-i="${i}" data-k="beihilfe" value="${p.beihilfe}"></label>
+      <label>PKV %<input type="number" min="0" max="100" data-i="${i}" data-k="pkv" value="${p.pkv}"></label>
+      <button type="button" class="danger" data-del="${i}" ${tmpPersonen.length<2?'disabled':''}>Entfernen</button>
+    </div>`).join('');
+}
+$('personList').addEventListener('input', e => {
+  const {i,k} = e.target.dataset; if (i==null) return;
+  tmpPersonen[i][k] = k==='name' ? e.target.value : Number(e.target.value);
+});
+$('personList').addEventListener('click', e => {
+  if (e.target.dataset.del==null) return;
+  const p = tmpPersonen[+e.target.dataset.del];
+  if (data.rechnungen.some(r=>r.person===p.id)){ toast('Für diese Person gibt es noch Rechnungen.'); return; }
+  tmpPersonen.splice(+e.target.dataset.del,1); renderPersonen();
+});
+$('addPerson').onclick = () => { tmpPersonen.push({id:uid(), name:'', beihilfe:70, pkv:30}); renderPersonen(); };
+$('saveSettings').onclick = async () => {
+  await storeAppKey();
+  const neu = tmpPersonen.map(p=>({...p, name:(p.name||'').trim()||'Ohne Namen'}));
+  const fr = Number($('setFrist').value)||0, wt = Number($('setWait').value)||0;
+  if (JSON.stringify(neu) !== JSON.stringify(data.settings.personen) || fr !== data.settings.fristMonate || wt !== data.settings.warteTage){
+    data.settings.personen = neu; data.settings.fristMonate = fr; data.settings.warteTage = wt;
+    data.settingsGeaendert = nowISO();
+    await save();
+  }
+  setDlg.close(); fillSelects(); render(); toast('Einstellungen gespeichert');
+};
+
+function download(name, content, type){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content],{type})); a.download = name; a.click();
+}
+$('exportBtn').onclick = () => download(`beihilfe-daten-${todayISO()}.json`, canon(data), 'application/json');
+$('exportCsvBtn').onclick = () => {
+  const cols = ['Datum','Person','Aussteller','Art','Rechnungsnr','Betrag','Zahlungsfrist','Bezahlt am','BH eingereicht','BH Bescheid','BH erwartet','BH erstattet','PKV eingereicht','PKV Abrechnung','PKV erwartet','PKV erstattet','Kürzung','Eigenanteil','Kürzungsgrund','Widerspruch','Notiz'];
+  const n = v => v==null ? '' : String(v.toFixed(2)).replace('.',',');
+  const q = v => '"' + String(v??'').replace(/"/g,'""') + '"';
+  const lines = [cols.join(';')].concat(data.rechnungen.map(r=>{ const c=calc(r); return [
+    fmtDate(r.datum), c.p.name, r.aussteller, r.art, r.rnr, n(r.betrag), fmtDate(r.faellig), fmtDate(r.bezahltAm),
+    fmtDate(r.bhEingereicht), fmtDate(r.bhBescheid), n(c.bhSoll), n(r.bhErstattet),
+    fmtDate(r.pkvEingereicht), fmtDate(r.pkvBescheid), n(c.pkvSoll), n(r.pkvErstattet),
+    n(c.cut), n(c.eigen), r.kuerzungGrund, r.widerspruch, r.notiz].map(q).join(';'); }));
+  download(`beihilfe-${todayISO()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+};
+$('importBtn').onclick = () => $('importIn').click();
+$('importIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value=''; if (!f) return;
+  try{
+    const d = normalize(JSON.parse(await f.text()));
+    if (!confirm(`${d.rechnungen.length} Rechnungen importieren? Die aktuellen Daten werden ersetzt – auch in Dropbox.`)) return;
+    const t = nowISO();
+    const ids = new Set(d.rechnungen.map(r=>r.id));
+    for (const r of data.rechnungen) if (!ids.has(r.id)) d.geloescht[r.id] = t;
+    d.rechnungen.forEach(r => r.geaendert = t);
+    d.settingsGeaendert = t;
+    data = d; await save(); setDlg.close(); fillSelects(); render(); toast('Import abgeschlossen');
+  }catch(err){ toast('Import fehlgeschlagen: ' + err.message); }
+});
+
+// Bisherige Daten (daten.json + Belege) übernehmen
+$('migrateBtn').onclick = () => {
+  if (!DBX.connected && !confirm('Noch nicht mit Dropbox verbunden – dann werden nur die Rechnungen übernommen, keine Belege. Trotzdem fortfahren?')) return;
+  $('migrateIn').click();
+};
+$('migrateIn').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value=''; if (!files.length) return;
+  const info = $('migrateInfo');
+  const jsons = files.filter(f => /\.json$/i.test(f.name)), docs = files.filter(f => !/\.json$/i.test(f.name));
+  let added = 0, up = 0, fail = 0;
+  try{
+    for (const f of jsons){
+      const d = normalize(JSON.parse(await f.text()));
+      const before = new Set(data.rechnungen.map(r=>r.id));
+      d.rechnungen.forEach(r => { if (!r.geaendert) r.geaendert = r.erstellt || '2000-01-01T00:00:00.000Z'; });
+      const hadOnlyDefault = !data.rechnungen.length && !data.settingsGeaendert;
+      data = merge(data, d);
+      if (hadOnlyDefault){ data.settings = d.settings; data.settingsGeaendert = nowISO(); }
+      added += data.rechnungen.filter(r=>!before.has(r.id)).length;
+    }
+    if (jsons.length){ await save(); fillSelects(); render(); }
+    if (docs.length && DBX.connected){
+      for (const f of docs){
+        info.textContent = `Lade Belege hoch … ${up+fail+1} / ${docs.length}`;
+        try{ await DBX.upload(P('/Belege/' + f.name), f, {'.tag':'overwrite'}, false); up++; }catch(err){ fail++; }
+      }
+    }
+    info.textContent = `Fertig: ${added} Rechnung(en) übernommen` + (docs.length ? `, ${up} Beleg(e) hochgeladen` + (fail?`, ${fail} fehlgeschlagen`:'') : '') + '.';
+  }catch(err){ info.textContent = 'Fehler: ' + err.message; }
+});
+
+/* ===================== Ereignisse ===================== */
+$('newBtn').onclick = () => openEditor(null);
+$('fab').onclick = () => openEditor(null);
+$('settingsBtn').onclick = openSettings;
+$('syncBtn').onclick = () => DBX.connected ? sync() : (DBX.appKey ? DBX.login() : openSettings());
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+$('cards').addEventListener('click', e => { const c=e.target.closest('.card'); if(!c) return; filter = (filter===c.dataset.f) ? 'alle' : c.dataset.f; render(); });
+$('tbody').addEventListener('click', e => { const tr=e.target.closest('tr'); if (tr) openEditor(tr.dataset.id); });
+$('list').addEventListener('click', e => { const it=e.target.closest('.item'); if (it) openEditor(it.dataset.id); });
+['search','yearSel','personSel'].forEach(id => $(id).addEventListener('input', render));
+window.addEventListener('online', () => sync());
+window.addEventListener('offline', () => { if (DBX.connected) setSync('offline'); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+
+/* ===================== Start ===================== */
+async function init(){
+  await DBX.load();
+  const cached = await idb.get('data').catch(()=>null);
+  if (cached) data = normalize(cached);
+  dirty = !!(await idb.get('dirty').catch(()=>false));
+  remoteRev = (await idb.get('rev').catch(()=>null)) || null;
+  fillSelects(); render();
+  try{ if (await DBX.handleRedirect()) toast('Mit Dropbox verbunden'); }catch(e){ toast('Dropbox-Anmeldung fehlgeschlagen: ' + e.message); }
+  render();
+  await sync();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+init();
+</script>
+</body>
+</html>
