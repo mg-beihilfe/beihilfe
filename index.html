@@ -85,6 +85,10 @@
   label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
   label input,label select,label textarea{font:inherit;font-size:15px;color:var(--ink);padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;width:100%}
   label textarea{min-height:70px;resize:vertical}
+  .auto{background:#fff6d1 !important;border-color:#e8c34a !important}
+  .ocr{margin-top:8px;font-size:12px;border-radius:8px;padding:8px 10px;background:var(--accent-soft);color:var(--accent);display:none}
+  .ocr.show{display:block}
+  .ocr.warn{background:var(--amber-soft);color:var(--amber)}
   .calc{background:#fafbfc;border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted);margin-top:10px}
   .calc b{color:var(--ink)}
   .filebtns{display:flex;gap:8px;flex-wrap:wrap}
@@ -173,6 +177,7 @@
         </div>
         <div class="hint" id="fileHint"></div>
         <div class="belege" id="belegList"></div>
+        <div class="ocr" id="ocrBox"></div>
       </fieldset>
 
       <fieldset><legend>Rechnung</legend>
@@ -240,12 +245,12 @@
       <div class="hint">
         Einmalig einrichten:
         <ol>
-          <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">dropbox.com/developers/apps/create</a> öffnen → <b>Scoped access</b> → <b>Full Dropbox</b> → Name z. B. <i>Beihilfe-Tracker-MG</i> (muss weltweit eindeutig sein).</li>
+          <li><a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">dropbox.com/developers/apps/create</a> öffnen → <b>Scoped access</b> → <b>App folder</b> (App-Ordner) → Name z. B. <i>MG-Beihilfe-App</i> (muss weltweit eindeutig sein).</li>
           <li>Reiter <b>Permissions</b>: <code>files.metadata.read</code>, <code>files.content.read</code> und <code>files.content.write</code> anhaken → <b>Submit</b>.</li>
           <li>Reiter <b>Settings</b> → <b>OAuth 2 / Redirect URIs</b>: diese Adresse eintragen und <b>Add</b>:<br><code id="redirUri"></code></li>
           <li>Den <b>App key</b> von dort oben hier einfügen und <b>Mit Dropbox verbinden</b> drücken.</li>
         </ol>
-        Die App arbeitet nur im unten eingetragenen Ordner. Dort liegen <b>daten.json</b>, <b>Belege/</b> und täglich eine Sicherung unter <b>Backups/</b>.
+        Die App sieht nur ihren eigenen Ordner <b>Dropbox/Apps/&lt;App-Name&gt;</b> und arbeitet dort im unten eingetragenen Unterordner. Dort liegen <b>daten.json</b>, <b>Belege/</b> und täglich eine Sicherung unter <b>Backups/</b>.
       </div>
     </fieldset>
     <fieldset><legend>Personen & Erstattungssätze</legend>
@@ -679,7 +684,9 @@ const FIELDS = ['datum','person','aussteller','art','betrag','rnr','faellig','be
 const NUMS = ['betrag','bhErstattet','pkvErstattet'];
 
 function openEditor(id){
-  editId = id; pendingFiles = [];
+  editId = id; pendingFiles = []; touched = new Set(); ocrRun++;
+  form.querySelectorAll('.auto').forEach(el => el.classList.remove('auto'));
+  $('ocrBox').className = 'ocr'; $('ocrBox').innerHTML = '';
   const r = id ? data.rechnungen.find(x=>x.id===id) : {datum:todayISO(), person:data.settings.personen[0].id, art:'Arzt'};
   if (!r) return;
   editBelege = [...(r.belege||[])];
@@ -687,7 +694,7 @@ function openEditor(id){
   FIELDS.forEach(f => form[f].value = r[f] ?? '');
   $('dlgTitle').textContent = id ? 'Rechnung bearbeiten' : 'Neue Rechnung';
   $('delBtn').style.display = id ? '' : 'none';
-  $('fileHint').textContent = DBX.connected ? 'Belege werden in Dropbox unter „Belege“ gespeichert. Fotos werden automatisch verkleinert.' : 'Zum Speichern von Belegen bitte zuerst mit Dropbox verbinden.';
+  $('fileHint').textContent = DBX.connected ? 'Fotografiere die Rechnung – die App liest sie aus und füllt die Felder vor. Belege werden in Dropbox unter „Belege“ gespeichert.' : 'Zum Speichern von Belegen bitte zuerst mit Dropbox verbinden.';
   renderBelege(); updateCalc();
   dlg.showModal();
   dlg.querySelector('.dlg-body').scrollTop = 0;
@@ -709,7 +716,8 @@ function updateCalc(){
   if (c.frist) parts.push(`Widerspruchsfrist bis <b class="${c.fristAktiv?'neg':''}">${fmtDate(c.frist)}</b>${c.fristAktiv?'':' (abgelaufen)'}`);
   $('calc').innerHTML = parts.join(' · ');
 }
-form.addEventListener('input', updateCalc);
+let touched = new Set();
+form.addEventListener('input', e => { if (e.target.name){ touched.add(e.target.name); e.target.classList.remove('auto'); } updateCalc(); });
 
 function renderBelege(){
   const items = editBelege.map((b,i)=>`<span class="chip"><a data-open="${esc(b)}">${esc(b)}</a><button type="button" data-rm="${i}" title="Verknüpfung entfernen">✕</button></span>`)
@@ -719,13 +727,16 @@ function renderBelege(){
 $('camBtn').onclick = () => $('camIn').click();
 $('pickBtn').onclick = () => $('fileIn').click();
 ['camIn','fileIn'].forEach(id => $(id).addEventListener('change', e => {
+  let firstImg = null;
   for (const f of e.target.files){
     // Kamerafotos heißen oft nur "image.jpg" – sprechenden Namen vergeben
     const named = /^(image|IMG|PXL|photo)[-_\d.]*\.(jpe?g|png|heic|webp)$/i.test(f.name) || id==='camIn'
       ? new File([f], 'Foto-' + new Date().toTimeString().slice(0,8).replace(/:/g,'') + '.jpg', {type:f.type}) : f;
     pendingFiles.push(named);
+    if (!firstImg && /^image\//.test(f.type)) firstImg = named;
   }
   e.target.value=''; renderBelege();
+  if (firstImg) autoRead(firstImg);   // Rechnung auslesen und Felder vorausfüllen
 }));
 $('belegList').addEventListener('click', e => {
   const t = e.target;
@@ -744,6 +755,212 @@ async function openBeleg(name){
 }
 
 // Fotos verkleinern (Handykameras liefern oft 4–8 MB)
+/* ===================== Rechnung auslesen (Texterkennung → Felder) ===================== */
+const MONATE = {januar:1,jan:1,februar:2,feb:2,'märz':3,maerz:3,marz:3,mrz:3,april:4,apr:4,mai:5,juni:6,jun:6,juli:7,jul:7,august:8,aug:8,september:9,sep:9,sept:9,oktober:10,okt:10,november:11,nov:11,dezember:12,dez:12};
+const plain = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+
+function findDates(line){
+  const out = [];
+  const iso = (y,m,d) => {
+    y = +y; m = +m; d = +d;
+    if (y < 100) y += 2000;
+    if (m<1||m>12||d<1||d>31||y<2000||y>2100) return null;
+    return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  };
+  for (const m of line.matchAll(/(\d{1,2})\s?[.\/]\s?(\d{1,2})\s?[.\/]\s?(\d{4}|\d{2})(?!\d)/g)){ const v = iso(m[3],m[2],m[1]); if (v) out.push({v, i:m.index}); }
+  for (const m of line.matchAll(/(\d{1,2})\.?\s+([A-Za-zÄÖÜäöü]{3,9})\.?\s+(\d{4})/g)){
+    const mo = MONATE[m[2].toLowerCase()]; if (mo){ const v = iso(m[3],mo,m[1]); if (v) out.push({v, i:m.index}); }
+  }
+  return out.sort((a,b)=>a.i-b.i).map(x=>x.v);
+}
+const AMOUNT_RE = /(\d{1,3}(?:[.\s]\d{3})*,\d{2}|\d+,\d{2})(?!\d)/g;
+const toNum = s => Number(s.replace(/[.\s]/g,'').replace(',','.'));
+
+function parseInvoice(text, personen, today){
+  today = today || new Date().toISOString().slice(0,10);
+  const lines = text.split(/\r?\n/).map(l=>l.replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
+  const low = lines.map(plain);
+  const all = plain(text);
+  const res = {};
+
+  // --- Betrag: Zeilen mit Schlüsselwort, nach Priorität
+  const KEYS = ['endbetrag','rechnungsbetrag','gesamtbetrag','offener betrag','zu zahlen','zahlbetrag','rechnungssumme','gesamtsumme','in hohe von','summe','gesamt','betrag'];
+  outer: for (const k of KEYS){
+    for (let i=0;i<lines.length;i++){
+      if (!low[i].includes(k)) continue;
+      const after = lines[i].slice(low[i].indexOf(k));
+      const m = [...after.matchAll(AMOUNT_RE)];
+      if (m.length){ res.betrag = toNum(m[0][1]); break outer; }
+      if (i+1 < lines.length){ const m2 = [...lines[i+1].matchAll(AMOUNT_RE)]; if (m2.length){ res.betrag = toNum(m2[0][1]); break outer; } }
+    }
+  }
+  if (res.betrag == null){
+    let best = 0;
+    lines.forEach(l => { for (const m of l.matchAll(/(\d{1,3}(?:[.\s]\d{3})*,\d{2})\s*(?:€|eur)/gi)) best = Math.max(best, toNum(m[1])); });
+    if (best) res.betrag = best;
+  }
+
+  // --- Rechnungsdatum
+  const EXCL = /(geb\.|geboren|geburt|bis zum|bis spatestens|zahlbar|fallig|zahlungsziel|behandlung|leistungsdatum|zeitraum|vom .* bis|gultig|seit)/;
+  const DATEKEY = /(rechnungsdatum|rech\.?-?datum|datum der rechnung|belegdatum|liquidationsdatum|^datum|\bdatum:|, den |^[a-zaeoeue][a-z\-]+,\s*(den\s*)?\d)/;
+  for (let i=0;i<lines.length && !res.datum;i++){
+    if (DATEKEY.test(low[i]) && !EXCL.test(low[i])){ const d = findDates(lines[i]); if (d.length) res.datum = d[0]; }
+  }
+  if (!res.datum){
+    const cands = [];
+    lines.forEach((l,i) => { if (!EXCL.test(low[i])) cands.push(...findDates(l)); });
+    const ok = cands.filter(d => d <= today && d >= String(+today.slice(0,4)-2)).sort();
+    if (ok.length) res.datum = ok[ok.length-1];
+  }
+
+  // --- Zahlungsfrist
+  for (let i=0;i<lines.length && !res.faellig;i++){
+    if (/(bis zum|bis spatestens|zahlbar bis|fallig am|fallig bis|zahlungsziel|spatestens am|faelligkeit)/.test(low[i])){
+      const d = findDates(lines[i]).filter(x => !res.datum || x >= res.datum); if (d.length) res.faellig = d[0];
+    }
+  }
+  if (!res.faellig){
+    const m = all.match(/innerhalb (?:von )?(\d{1,3}) tagen/);
+    if (m && res.datum){ const d = new Date(res.datum+'T12:00'); d.setDate(d.getDate() + +m[1]); res.faellig = d.toISOString().slice(0,10); }
+  }
+
+  // --- Rechnungsnummer
+  const RNR = /(rechnungs?\s*-?\s*(?:nr|nummer|no)|rechnung\s*(?:nr|nummer)|liquidations?\s*-?\s*(?:nr|nummer)|rg\.?\s*-?\s*nr|beleg\s*-?\s*(?:nr|nummer)|bfs-nr|pvs-nr|re\.?\s*-?\s*nr)\.?\s*[:.]?\s*([a-z0-9][a-z0-9\-\/]{3,})/i;
+  for (let i=0;i<lines.length && !res.rnr;i++){ const m = lines[i].match(RNR) || plain(lines[i]).match(RNR); if (m && /\d{3}/.test(m[2])) res.rnr = m[2].replace(/[.\-\/]+$/,''); }
+  if (!res.rnr){ for (const l of lines){ const m = l.match(/^(\d{6,})\s*[-–]\s*bitte/i); if (m){ res.rnr = m[1]; break; } } }
+
+  // --- Aussteller (aus dem oberen Teil des Schreibens)
+  const BAD = /(guten tag|sehr geehrte|hallo|liebe |kontoinhaber|iban|bic|geschaftsfuhr|amtsgericht|hrb|ust-?id|steuer|www\.|@|telefon|tel\.|fax|bankverbindung|seite \d|herrn|frau |familie|patient|^an |empfanger)/;
+  const MED = /(dr\.|prof\.|praxis|klinik|krankenhaus|hospital|apotheke|zahnarzt|zahnarzt|mvz|labor|physio|ergotherap|logopad|arzt|arztin|zentrum|radiolog|orthopad|chirurg|internist|kinder- und|augen|hno|frauenarzt|dermatolog|sanitatshaus|optik|horgerat)/;
+  const BILL = /(bfs|pvs|medcom|medas|unimed|dr\. guldener|abrechnung|health finance|rechnungsservice|arztrechnung|factoring|verrechnungsstelle)/;
+  const clean = l => l.replace(/^[^A-Za-zÄÖÜäöü]+/, '').replace(/^(?:[a-zäöü]\s+|[^\wÄÖÜäöüß\s]+\s*)+(?=[A-ZÄÖÜ0-9])/, '').split(/\s[+*·|•]\s|\s[+*·|•]|[+*·|•]\s/)[0].replace(/,?\s*\d{5}\s+[A-ZÄÖÜ].*$/,'').replace(/^(.*?\b(?:GmbH|mbH|AG|e\.\s?V\.))\b.*$/,'$1').replace(/\s+\d{3,}.*$/,'').replace(/\s+[-–—]\s*$/,'').trim();
+  const limit = Math.max(8, Math.ceil(lines.length*0.45));
+  let best = null;
+  for (let i=0;i<Math.min(lines.length,limit);i++){
+    if (BAD.test(low[i]) || !/[a-z]{3}/.test(low[i])) continue;
+    const c = clean(lines[i]); if (c.length < 4 || c.length > 70) continue;
+    const med = MED.test(low[i]), firma = /(gmbh|mbh|\bag\b|e\.\s?v\.|partner)/.test(low[i]);
+    if (!med && !firma) continue;
+    let s = 0;
+    if (med) s += 3;
+    if (firma) s += 1;
+    if (BILL.test(low[i])) s -= 2;
+    if (/^im auftrag/.test(low[i])) continue;
+    if (!best || s > best.s) best = {s, i, c};
+  }
+  if (best){
+    let a = best.c;
+    const nxt = lines[best.i+1] ? clean(lines[best.i+1]) : '';
+    if (/(klinik|krankenhaus|mvz|zentrum|gmbh)/i.test(a) && /\b(dr|prof)\./i.test(nxt) && !BAD.test(plain(nxt))) a += ' – ' + nxt;
+    res.aussteller = a;
+  }
+
+  // --- Art der Rechnung
+  const ARTEN = [['Zahnarzt',/(zahnarzt|zahnarzt|zahnmedizin|kieferorthop|dental|zahnersatz)/],['Apotheke',/apotheke/],
+    ['Krankenhaus',/(klinik|krankenhaus|hospital|stationar)/],['Heilmittel (Physio etc.)',/(physio|krankengymnast|ergotherap|logopad|massage|lymphdrainage|heilmittel)/],
+    ['Labor',/(labor|laboratorium)/],['Hilfsmittel',/(sanitatshaus|hilfsmittel|horgerat|optik|brille|orthopadietechnik)/]];
+  res.art = (ARTEN.find(([,re]) => re.test(all)) || ['Arzt'])[0];
+
+  // --- Person (Patient)
+  if (personen && personen.length){
+    let bestP = null;
+    for (const p of personen){
+      const first = plain(p.name).split(/\s+/)[0]; if (first.length < 3) continue;
+      const re = new RegExp('\\b' + first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\b');
+      let s = 0;
+      low.forEach((l,i) => {
+        if (!re.test(l)) return;
+        s += 1;
+        const ctx = l + ' ' + (low[i-1]||'');
+        if (/(patient|pat\.|behandelte|versicherte person|geb\.|leistungsempfanger|fur:)/.test(ctx)) s += 4;
+      });
+      if (s && (!bestP || s > bestP.s)) bestP = {s, id:p.id};
+    }
+    if (bestP) res.person = bestP.id;
+  }
+  return res;
+}
+
+/* ===================== Texterkennung auf dem Handy (Tesseract, läuft lokal) ===================== */
+const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
+let tessWorker = null, tessLoading = null, ocrRun = 0, ocrProgress = '';
+function loadTesseract(){
+  if (window.Tesseract) return Promise.resolve();
+  return tessLoading || (tessLoading = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = TESS_URL; sc.onload = res;
+    sc.onerror = () => { tessLoading = null; rej(new Error('Texterkennung konnte nicht geladen werden (Internet?)')); };
+    document.head.appendChild(sc);
+  }));
+}
+async function getWorker(){
+  if (tessWorker) return tessWorker;
+  await loadTesseract();
+  tessWorker = await Tesseract.createWorker('deu', 1, { logger: m => {
+    if (m.status === 'recognizing text') ocrProgress = Math.round(m.progress*100) + ' %';
+    else if (/load|initializ/.test(m.status)) ocrProgress = 'lade Sprachdaten …';
+  }});
+  return tessWorker;
+}
+// Foto vorbereiten: verkleinern, Graustufen, optional drehen
+async function prepCanvas(file, rot){
+  const bmp = await createImageBitmap(file, { imageOrientation:'from-image' });
+  const s = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width*s), h = Math.round(bmp.height*s);
+  const cv = document.createElement('canvas');
+  const side = rot % 180 !== 0;
+  cv.width = side ? h : w; cv.height = side ? w : h;
+  const ctx = cv.getContext('2d');
+  ctx.filter = 'grayscale(1) contrast(1.25)';
+  ctx.translate(cv.width/2, cv.height/2); ctx.rotate(rot*Math.PI/180);
+  ctx.drawImage(bmp, -w/2, -h/2, w, h);
+  return cv;
+}
+async function recognizeBest(file, setMsg){
+  const w = await getWorker();
+  let best = null;
+  for (const rot of [0, 90, 270, 180]){
+    setMsg(rot ? 'Foto liegt evtl. quer – versuche gedreht …' : 'Lese Rechnung …');
+    const { data } = await w.recognize(await prepCanvas(file, rot));
+    if (!best || data.confidence > best.confidence) best = { text:data.text, confidence:data.confidence };
+    if (data.confidence >= 65) break;
+  }
+  return best;
+}
+async function autoRead(file){
+  const run = ++ocrRun, box = $('ocrBox');
+  const setMsg = t => { if (run === ocrRun){ box.className = 'ocr show'; box.innerHTML = '🔍 ' + esc(t) + (ocrProgress ? ' <span class="muted">(' + esc(ocrProgress) + ')</span>' : ''); } };
+  const tick = setInterval(() => { if (run === ocrRun && box.innerHTML.startsWith('🔍')) setMsg(box.textContent.replace(/^🔍\s*/,'').replace(/\s*\(.*\)$/,'')); }, 700);
+  try{
+    ocrProgress = '';
+    const r = await recognizeBest(file, setMsg);
+    if (run !== ocrRun) return;
+    const found = parseInvoice(r.text, data.settings.personen, todayISO());
+    const filled = [];
+    const labels = {aussteller:'Aussteller', betrag:'Betrag', datum:'Datum', rnr:'Rechnungsnr.', faellig:'Zahlungsfrist', art:'Art', person:'Person'};
+    for (const [k, v] of Object.entries(found)){
+      if (v == null || v === '' || touched.has(k)) continue;
+      if (editId && form[k].value && !['art','person'].includes(k)) continue;   // bestehende Werte nicht überschreiben
+      if (editId && ['art','person'].includes(k)) continue;
+      const el = form[k];
+      if (k === 'art' && ![...el.options].some(o => o.value === v || o.text === v)) continue;
+      el.value = k === 'betrag' ? Number(v).toFixed(2) : v;
+      el.classList.add('auto'); filled.push(labels[k]);
+    }
+    updateCalc();
+    if (filled.length){
+      box.className = 'ocr show';
+      box.innerHTML = '✨ Automatisch erkannt: <b>' + filled.map(esc).join(', ') + '</b>. Gelb markierte Felder bitte prüfen – du kannst alles ändern.';
+    } else {
+      box.className = 'ocr show warn';
+      box.innerHTML = 'Auf dem Foto wurde nichts Verwertbares erkannt. Bitte die Felder von Hand ausfüllen – oder ein schärferes Foto bei gutem Licht machen.';
+    }
+  }catch(err){
+    if (run !== ocrRun) return;
+    box.className = 'ocr show warn';
+    box.textContent = 'Auslesen nicht möglich: ' + err.message + ' – bitte von Hand ausfüllen.';
+  }finally{ clearInterval(tick); }
+}
+
 async function shrinkImage(file){
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900*1024) return file;
   try{
