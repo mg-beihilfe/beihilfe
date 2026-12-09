@@ -530,7 +530,8 @@ const person = id => data.settings.personen.find(p=>p.id===id) || data.settings.
 function calc(r){
   const p = person(r.person) || {beihilfe:50,pkv:50,name:'?'};
   const betrag = r.betrag || 0;
-  const bhSoll = betrag * p.beihilfe/100, pkvSoll = betrag * p.pkv/100;
+  const cent = x => Math.round(x * 100) / 100;   // auf den Cent runden, damit Summen zu den Einzelbeträgen passen
+  const bhSoll = cent(betrag * p.beihilfe/100), pkvSoll = cent(betrag * p.pkv/100);
   const bhCut = r.bhErstattet!=null ? Math.max(0, bhSoll - r.bhErstattet) : 0;
   const pkvCut = r.pkvErstattet!=null ? Math.max(0, pkvSoll - r.pkvErstattet) : 0;
   const cut = bhCut + pkvCut;
@@ -628,11 +629,12 @@ function render(){
   const sum = (arr,f)=>arr.reduce((a,x)=>a+f(x),0);
   const zahlen = base.filter(x=>x.c.unpaid), einr = base.filter(x=>x.c.submit), wart = base.filter(x=>x.c.wait),
         gek = base.filter(x=>x.c.gekuerzt), fristen = base.filter(x=>x.c.fristAktiv);
-  const offenErst = sum(wart, x => (x.c.waitBh?x.c.bhSoll:0) + (x.c.waitPkv?x.c.pkvSoll:0));
+  const offenBh = sum(wart, x => x.c.waitBh ? x.c.bhSoll : 0), offenPkv = sum(wart, x => x.c.waitPkv ? x.c.pkvSoll : 0);
+  const offenErst = offenBh + offenPkv;
   const cards = [
     {k:'zahlen', lbl:'Zu bezahlen', val:eur(sum(zahlen,x=>x.r.betrag||0)), sub:`${zahlen.length} Rechnung(en)` + (zahlen.some(x=>x.c.overdue)?` · ${zahlen.filter(x=>x.c.overdue).length} überfällig`:''), warn:zahlen.some(x=>x.c.overdue)},
     {k:'einreichen', lbl:'Noch einreichen', val:einr.length, sub:`Beihilfe ${einr.filter(x=>x.c.submitBh).length} · PKV ${einr.filter(x=>x.c.submitPkv).length}`},
-    {k:'warten', lbl:'Erwartete Erstattung', val:eur(offenErst), sub:`${wart.length} Rechnung(en)` + (wart.some(x=>x.c.waitLong)?` · ${wart.filter(x=>x.c.waitLong).length} lange offen`:''), warn:wart.some(x=>x.c.waitLong)},
+    {k:'warten', lbl:'Erwartete Erstattung', val:eur(offenErst), sub:`BH Gesamt: ${eur(offenBh)}<br>PKV Gesamt: ${eur(offenPkv)}<br>${wart.length} Rechnung(en)` + (wart.some(x=>x.c.waitLong)?` · ${wart.filter(x=>x.c.waitLong).length} lange offen`:''), warn:wart.some(x=>x.c.waitLong)},
     {k:'gekuerzt', lbl:'Kürzungen', val:eur(sum(gek,x=>x.c.cut)), sub: fristen.length ? `${fristen.length} Widerspruchsfrist(en) laufen` : `${gek.length} Rechnung(en)`, warn:fristen.length>0},
     {k:'alle', lbl:'Eigenanteil' + (year?' '+year:''), val:eur(sum(base.filter(x=>!x.c.wait&&!x.c.submit),x=>x.c.eigen)), sub:`Gesamt ${eur(sum(base,x=>x.r.betrag||0))} an Rechnungen`}
   ];
@@ -651,7 +653,7 @@ function render(){
     if (!aktiv) return '<span class="muted">–</span>';
     if (val!=null) return eur(val);
     if (wait) return `<span class="muted small">eingereicht ${fmtDate(eing)}</span>`;
-    return `<span class="muted small">erw. ${eur(soll)}</span>`;
+    return `<span class="muted small">${eur(soll)}</span>`;
   };
 
   $('tbody').innerHTML = rows.map(({r,c})=>`<tr data-id="${esc(r.id)}">
@@ -669,8 +671,8 @@ function render(){
 
   $('list').innerHTML = rows.map(({r,c})=>{
     const meta = [];
-    if (c.p.beihilfe>0) meta.push('BH: ' + (r.bhErstattet!=null ? eur(r.bhErstattet) : 'erw. ' + eur(c.bhSoll)));
-    if (c.p.pkv>0) meta.push('PKV: ' + (r.pkvErstattet!=null ? eur(r.pkvErstattet) : 'erw. ' + eur(c.pkvSoll)));
+    if (c.p.beihilfe>0) meta.push('BH: ' + eur(r.bhErstattet!=null ? r.bhErstattet : c.bhSoll));
+    if (c.p.pkv>0) meta.push('PKV: ' + eur(r.pkvErstattet!=null ? r.pkvErstattet : c.pkvSoll));
     if (c.unpaid && r.faellig) meta.push('fällig ' + fmtDate(r.faellig));
     if (c.gekuerzt) meta.push(`<span class="neg">gekürzt ${eur(c.cut)}</span>`);
     if ((r.belege||[]).length) meta.push('📎 ' + r.belege.length);
