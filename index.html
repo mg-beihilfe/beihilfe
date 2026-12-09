@@ -99,7 +99,7 @@
   .chip{background:var(--accent-soft);color:var(--accent);border-radius:20px;padding:5px 10px;font-size:12px;display:flex;gap:6px;align-items:center;max-width:100%}
   .chip a{color:inherit;cursor:pointer;text-decoration:underline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .chip button{border:none;background:none;padding:0 2px;color:inherit;font-size:14px}
-  .person-row{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:8px}
+  .person-row{display:grid;grid-template-columns:2fr 1fr 1fr 1.6fr auto;gap:8px;align-items:end;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
   .toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:50;max-width:90vw;text-align:center}
   .toast.show{opacity:1}
   .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.45}
@@ -260,7 +260,7 @@
       </div>
     </fieldset>
     <fieldset><legend>Personen & Erstattungssätze</legend>
-      <div class="hint" style="margin:0 0 10px">Die Sätze werden genutzt, um die erwartete Erstattung zu berechnen und Kürzungen zu erkennen (z. B. Beamter 50 / 50, Ehepartner 70 / 30, Kinder 80 / 20).</div>
+      <div class="hint" style="margin:0 0 10px">Die Sätze werden genutzt, um die erwartete Erstattung zu berechnen und Kürzungen zu erkennen (z. B. Beamter 50 / 50, Ehepartner 70 / 30, Kinder 80 / 20). Das Geburtsdatum hilft der Texterkennung, die behandelte Person sicher zuzuordnen.</div>
       <div id="personList"></div>
       <button type="button" id="addPerson">+ Person hinzufügen</button>
     </fieldset>
@@ -707,7 +707,7 @@ $('copyVz').onclick = async () => {
 };
 
 function openEditor(id){
-  editId = id; pendingFiles = []; touched = new Set(); ocrRun++;
+  editId = id; pendingFiles = []; touched = new Set(); autoFilled = new Map(); ocrRun++;
   form.querySelectorAll('.auto').forEach(el => el.classList.remove('auto'));
   $('ocrBox').className = 'ocr'; $('ocrBox').innerHTML = '';
   const r = id ? data.rechnungen.find(x=>x.id===id) : {datum:todayISO(), person:data.settings.personen[0].id, art:'Arzt'};
@@ -839,7 +839,7 @@ function parseInvoice(text, personen, today){
 
   // --- Zahlungsfrist
   for (let i=0;i<lines.length && !res.faellig;i++){
-    if (/(bis zum|bis spatestens|zahlbar bis|fallig am|fallig bis|zahlungsziel|spatestens am|faelligkeit)/.test(low[i])){
+    if (/(bis zum|bis spatestens|spatestens bis|zahlbar bis|zahlen sie (?:bitte )?bis|zu zahlen bis|uberweisen sie (?:bitte )?bis|fallig am|fallig bis|zahlungsziel|zahlungsfrist|spatestens am|faelligkeit)/.test(low[i])){
       const d = findDates(lines[i]).filter(x => !res.datum || x >= res.datum); if (d.length) res.faellig = d[0];
     }
   }
@@ -897,31 +897,44 @@ function parseInvoice(text, personen, today){
   const ARTEN = [['Zahnarzt',/(zahnarzt|zahnarzt|zahnmedizin|kieferorthop|dental|zahnersatz)/],['Apotheke',/apotheke/],
     ['Krankenhaus',/(klinik|krankenhaus|hospital|stationar)/],['Heilmittel (Physio etc.)',/(physio|krankengymnast|ergotherap|logopad|massage|lymphdrainage|heilmittel)/],
     ['Labor',/(labor|laboratorium)/],['Hilfsmittel',/(sanitatshaus|hilfsmittel|horgerat|optik|brille|orthopadietechnik)/]];
-  res.art = (ARTEN.find(([,re]) => re.test(all)) || ['Arzt'])[0];
+  const artTreffer = ARTEN.find(([,re]) => re.test(all)); if (artTreffer) res.art = artTreffer[0];
 
-  // --- Person (Patient)
+  // --- Person (Patient): Hinweise auf den Patienten zählen stark,
+  //     Rechnungsempfänger, Anrede und Zahler (Überweisungsteil) nur schwach
   if (personen && personen.length){
+    const PATIENT = /(patient|pat\.|behandelt wurde|behandelte|behandlung (von|fur|des|der)|versicherte person|leistungsempfanger|geb\.|geboren|familie)/;
+    const EMPF = /(herrn|herr |frau |z\.?\s?hd|guten tag|sehr geehrte|hallo|verwendungszweck|kontoinhaber|auftraggeber|einzahler|zahlungspflichtig)/;
+    const esc2 = t => t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const toksOf = p => plain(p.name).split(/[\s-]+/).filter(t => t.length >= 3);
+    const count = {};   // Namensteile, die mehrere Personen teilen (z. B. Nachname), nicht verwenden
+    personen.forEach(p => new Set(toksOf(p)).forEach(t => count[t] = (count[t]||0) + 1));
+    const datesInText = new Set(lines.flatMap(findDates));
     let bestP = null;
     for (const p of personen){
-      const first = plain(p.name).split(/\s+/)[0]; if (first.length < 3) continue;
-      const re = new RegExp('\\b' + first.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\b');
       let s = 0;
-      low.forEach((l,i) => {
-        if (!re.test(l)) return;
-        s += 1;
-        const ctx = l + ' ' + (low[i-1]||'');
-        if (/(patient|pat\.|behandelte|versicherte person|geb\.|leistungsempfanger|fur:)/.test(ctx)) s += 4;
-      });
-      if (s && (!bestP || s > bestP.s)) bestP = {s, id:p.id};
+      if (p.geb && datesInText.has(p.geb)) s += 20;   // Geburtsdatum steht auf der Rechnung
+      const toks = toksOf(p).filter(t => count[t] === 1);
+      if (toks.length){
+        const alt = toks.map(esc2).join('|');
+        const re = new RegExp('\\b(' + alt + ')\\b'), rev = new RegExp('[a-z]{2,},\\s*(' + alt + ')\\b');
+        low.forEach((l,i) => {
+          if (!re.test(l)) return;
+          const ctx = l + ' ' + (low[i-1]||'');
+          if (PATIENT.test(ctx)) s += 10;
+          else if (EMPF.test(ctx) || rev.test(l)) s += 0.5;   // „Herrn …“, „Guten Tag …“, „NACHNAME, VORNAME“
+          else s += 1;
+        });
+      }
+      if (s > 0 && (!bestP || s > bestP.s)) bestP = {s, id:p.id};
     }
-    if (bestP) res.person = bestP.id;
+    if (bestP){ res.person = bestP.id; res._scores = {person: bestP.s}; }
   }
   return res;
 }
 
 /* ===================== Texterkennung auf dem Handy (Tesseract, läuft lokal) ===================== */
 const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
-let tessWorker = null, tessLoading = null, ocrRun = 0, ocrProgress = '';
+let tessWorker = null, tessLoading = null, ocrRun = 0, ocrCall = 0, ocrProgress = '', autoFilled = new Map();
 function loadTesseract(){
   if (window.Tesseract) return Promise.resolve();
   return tessLoading || (tessLoading = new Promise((res, rej) => {
@@ -964,36 +977,41 @@ async function recognizeBest(file, setMsg){
   }
   return best;
 }
+// Mehrere Fotos einer Rechnung: Ergebnisse werden zusammengeführt. Ein späteres Foto
+// (z. B. der Überweisungsteil) überschreibt nichts, was ein früheres schon erkannt hat –
+// außer die Person, wenn das neue Foto einen stärkeren Hinweis auf den Patienten enthält.
+const OCR_LABELS = {aussteller:'Aussteller', betrag:'Betrag', datum:'Datum', rnr:'Rechnungsnr.', verwendungszweck:'Verwendungszweck', faellig:'Zahlungsfrist', art:'Art', person:'Person'};
 async function autoRead(file){
-  const run = ++ocrRun, box = $('ocrBox');
-  const setMsg = t => { if (run === ocrRun){ box.className = 'ocr show'; box.innerHTML = '🔍 ' + esc(t) + (ocrProgress ? ' <span class="muted">(' + esc(ocrProgress) + ')</span>' : ''); } };
-  const tick = setInterval(() => { if (run === ocrRun && box.innerHTML.startsWith('🔍')) setMsg(box.textContent.replace(/^🔍\s*/,'').replace(/\s*\(.*\)$/,'')); }, 700);
+  const sess = ocrRun, call = ++ocrCall, box = $('ocrBox');
+  const setMsg = t => { if (sess === ocrRun && call === ocrCall){ box.className = 'ocr show'; box.innerHTML = '🔍 ' + esc(t) + (ocrProgress ? ' <span class="muted">(' + esc(ocrProgress) + ')</span>' : ''); } };
+  const tick = setInterval(() => { if (sess === ocrRun && call === ocrCall && box.innerHTML.startsWith('🔍')) setMsg(box.textContent.replace(/^🔍\s*/,'').replace(/\s*\(.*\)$/,'')); }, 700);
   try{
     ocrProgress = '';
     const r = await recognizeBest(file, setMsg);
-    if (run !== ocrRun) return;
+    if (sess !== ocrRun) return;   // Rechnung wurde inzwischen geschlossen
     const found = parseInvoice(r.text, data.settings.personen, todayISO());
-    const filled = [];
-    const labels = {aussteller:'Aussteller', betrag:'Betrag', datum:'Datum', rnr:'Rechnungsnr.', verwendungszweck:'Verwendungszweck', faellig:'Zahlungsfrist', art:'Art', person:'Person'};
+    const sc = found._scores || {};
     for (const [k, v] of Object.entries(found)){
-      if (v == null || v === '' || touched.has(k)) continue;
-      if (editId && form[k].value && !['art','person'].includes(k)) continue;   // bestehende Werte nicht überschreiben
-      if (editId && ['art','person'].includes(k)) continue;
+      if (!(k in OCR_LABELS) || v == null || v === '' || touched.has(k)) continue;
+      if (editId && (['art','person'].includes(k) || (form[k].value && !autoFilled.has(k)))) continue;   // bestehende Werte nicht überschreiben
+      const score = sc[k] ?? 1;
+      if (autoFilled.has(k) && score <= autoFilled.get(k)) continue;   // früheres Foto war mindestens genauso eindeutig
       const el = form[k];
       if (k === 'art' && ![...el.options].some(o => o.value === v || o.text === v)) continue;
       el.value = k === 'betrag' ? Number(v).toFixed(2) : v;
-      el.classList.add('auto'); filled.push(labels[k]);
+      el.classList.add('auto'); autoFilled.set(k, score);
     }
     updateCalc();
-    if (filled.length){
+    if (call !== ocrCall) return;   // ein weiteres Foto wird gerade gelesen
+    if (autoFilled.size){
       box.className = 'ocr show';
-      box.innerHTML = '✨ Automatisch erkannt: <b>' + filled.map(esc).join(', ') + '</b>. Gelb markierte Felder bitte prüfen – du kannst alles ändern.';
+      box.innerHTML = '✨ Automatisch erkannt: <b>' + [...autoFilled.keys()].map(k => esc(OCR_LABELS[k])).join(', ') + '</b>. Gelb markierte Felder bitte prüfen – du kannst alles ändern.';
     } else {
       box.className = 'ocr show warn';
       box.innerHTML = 'Auf dem Foto wurde nichts Verwertbares erkannt. Bitte die Felder von Hand ausfüllen – oder ein schärferes Foto bei gutem Licht machen.';
     }
   }catch(err){
-    if (run !== ocrRun) return;
+    if (sess !== ocrRun || call !== ocrCall) return;
     box.className = 'ocr show warn';
     box.textContent = 'Auslesen nicht möglich: ' + err.message + ' – bitte von Hand ausfüllen.';
   }finally{ clearInterval(tick); }
@@ -1089,12 +1107,13 @@ function renderPersonen(){
       <label>Name<input data-i="${i}" data-k="name" value="${esc(p.name)}"></label>
       <label>Beihilfe %<input type="number" min="0" max="100" data-i="${i}" data-k="beihilfe" value="${p.beihilfe}"></label>
       <label>PKV %<input type="number" min="0" max="100" data-i="${i}" data-k="pkv" value="${p.pkv}"></label>
+      <label>Geburtsdatum (optional)<input type="date" data-i="${i}" data-k="geb" value="${esc(p.geb||'')}"></label>
       <button type="button" class="danger" data-del="${i}" ${tmpPersonen.length<2?'disabled':''}>Entfernen</button>
     </div>`).join('');
 }
 $('personList').addEventListener('input', e => {
   const {i,k} = e.target.dataset; if (i==null) return;
-  tmpPersonen[i][k] = k==='name' ? e.target.value : Number(e.target.value);
+  tmpPersonen[i][k] = (k==='name' || k==='geb') ? e.target.value : Number(e.target.value);
 });
 $('personList').addEventListener('click', e => {
   if (e.target.dataset.del==null) return;
