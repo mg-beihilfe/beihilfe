@@ -86,6 +86,9 @@
   label input,label select,label textarea{font:inherit;font-size:15px;color:var(--ink);padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;width:100%}
   label textarea{min-height:70px;resize:vertical}
   .auto{background:#fff6d1 !important;border-color:#e8c34a !important}
+  .dwrap{display:flex;gap:6px;align-items:center}
+  .dwrap input{flex:1;min-width:0}
+  .dclr{flex:none;width:40px;height:38px;padding:0;border-radius:7px;font-size:15px;color:var(--muted);background:#fff}
   .ocr{margin-top:8px;font-size:12px;border-radius:8px;padding:8px 10px;background:var(--accent-soft);color:var(--accent);display:none}
   .ocr.show{display:block}
   .ocr.warn{background:var(--amber-soft);color:var(--amber)}
@@ -194,6 +197,9 @@
           <label>Zahlungsfrist<input type="date" name="faellig"></label>
           <label>Bezahlt am<input type="date" name="bezahltAm"></label>
         </div>
+        <label style="margin-top:10px">Verwendungszweck (für die Überweisung)
+          <div class="dwrap"><input name="verwendungszweck" autocomplete="off" placeholder="z. B. Rechnungs-Nr. 12345, Name"><button type="button" class="dclr" id="copyVz" title="Verwendungszweck kopieren">📋</button></div>
+        </label>
       </fieldset>
 
       <fieldset><legend>Beihilfe</legend>
@@ -633,7 +639,7 @@ function render(){
   $('cards').innerHTML = cards.map(c=>`<div class="card ${c.warn?'warn':''} ${filter===c.k?'active':''}" data-f="${c.k}"><div class="lbl">${c.lbl}</div><div class="val">${c.val}</div><div class="sub">${c.sub}</div></div>`).join('');
 
   let rows = base.filter(x => FILTERS[filter].test(x.c));
-  if (q) rows = rows.filter(x => [x.r.aussteller,x.r.notiz,x.r.art,x.r.rnr,x.r.kuerzungGrund,x.c.p.name].join(' ').toLowerCase().includes(q));
+  if (q) rows = rows.filter(x => [x.r.aussteller,x.r.notiz,x.r.art,x.r.rnr,x.r.verwendungszweck,x.r.kuerzungGrund,x.c.p.name].join(' ').toLowerCase().includes(q));
   rows.sort((a,b)=> (b.r.datum||'').localeCompare(a.r.datum||''));
 
   $('countInfo').textContent = `${FILTERS[filter].lbl}: ${rows.length}`;
@@ -680,8 +686,25 @@ function render(){
 /* ===================== Bearbeiten ===================== */
 const dlg = $('dlg'), form = $('form');
 let editId = null, pendingFiles = [], editBelege = [];
-const FIELDS = ['datum','person','aussteller','art','betrag','rnr','faellig','bezahltAm','bhEingereicht','bhBescheid','bhErstattet','pkvEingereicht','pkvBescheid','pkvErstattet','kuerzungGrund','widerspruch','notiz'];
+const FIELDS = ['datum','person','aussteller','art','betrag','rnr','verwendungszweck','faellig','bezahltAm','bhEingereicht','bhBescheid','bhErstattet','pkvEingereicht','pkvBescheid','pkvErstattet','kuerzungGrund','widerspruch','notiz'];
 const NUMS = ['betrag','bhErstattet','pkvErstattet'];
+
+// Datumsfelder bekommen einen ✕-Knopf, um ein versehentlich gesetztes Datum wieder zu löschen
+form.querySelectorAll('input[type=date]').forEach(inp => {
+  const wrap = document.createElement('div'); wrap.className = 'dwrap';
+  inp.replaceWith(wrap); wrap.append(inp);
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'dclr'; b.textContent = '✕';
+  b.title = 'Datum löschen'; b.setAttribute('aria-label', 'Datum löschen');
+  b.onclick = () => { inp.value = ''; inp.dispatchEvent(new Event('input', {bubbles:true})); inp.dispatchEvent(new Event('change', {bubbles:true})); };
+  wrap.append(b);
+});
+// ✕ bzw. 📋 nur zeigen, wenn im Feld etwas steht
+function updClears(){ form.querySelectorAll('.dwrap').forEach(w => { w.querySelector('.dclr').hidden = !w.querySelector('input').value; }); }
+$('copyVz').onclick = async () => {
+  const v = form.verwendungszweck.value.trim(); if (!v) return;
+  try{ await navigator.clipboard.writeText(v); toast('Verwendungszweck kopiert'); }
+  catch(e){ form.verwendungszweck.select(); toast('Zum Kopieren lange auf das Feld drücken'); }
+};
 
 function openEditor(id){
   editId = id; pendingFiles = []; touched = new Set(); ocrRun++;
@@ -707,6 +730,7 @@ function readForm(){
 }
 
 function updateCalc(){
+  updClears();
   const r = readForm(); const c = calc(r);
   const parts = [`Erwartet: Beihilfe <b>${eur(c.bhSoll)}</b> (${c.p.beihilfe}%) + PKV <b>${eur(c.pkvSoll)}</b> (${c.p.pkv}%)`];
   if (r.bhErstattet!=null || r.pkvErstattet!=null){
@@ -829,6 +853,20 @@ function parseInvoice(text, personen, today){
   for (let i=0;i<lines.length && !res.rnr;i++){ const m = lines[i].match(RNR) || plain(lines[i]).match(RNR); if (m && /\d{3}/.test(m[2])) res.rnr = m[2].replace(/[.\-\/]+$/,''); }
   if (!res.rnr){ for (const l of lines){ const m = l.match(/^(\d{6,})\s*[-–]\s*bitte/i); if (m){ res.rnr = m[1]; break; } } }
 
+  // --- Verwendungszweck
+  for (let i=0;i<lines.length && !res.verwendungszweck;i++){
+    const k = low[i].indexOf('verwendungszweck'); if (k < 0) continue;
+    let rest = lines[i].slice(k + 16).replace(/^[\s:.\-–]+/, '');
+    if (/^(s|es)\b|^(bitte|den|an|unbedingt)\b/i.test(rest)) rest = '';   // „unter Angabe des Verwendungszwecks den …“
+    if (!rest && lines[i+1] && /\d{4}/.test(lines[i+1]) && !/(iban|bic)/i.test(lines[i+1])) rest = lines[i+1];
+    rest = rest.replace(/\s*[|#*]+.*$/, '').trim();
+    if (rest.length >= 4 && /\d{3}/.test(rest)) res.verwendungszweck = rest.slice(0, 140);
+  }
+  if (!res.verwendungszweck && res.rnr){
+    const m = all.match(/unter angabe (?:der|des|ihrer|von) (liquidations|rechnungs|kunden|beleg|vorgangs)[\s-]*(?:nr|nummer)/);
+    if (m) res.verwendungszweck = ({liquidations:'Liquidations-Nr. ', kunden:'Kunden-Nr. ', beleg:'Beleg-Nr. ', vorgangs:'Vorgangs-Nr. '}[m[1]] || 'Rechnungs-Nr. ') + res.rnr;
+  }
+
   // --- Aussteller (aus dem oberen Teil des Schreibens)
   const BAD = /(guten tag|sehr geehrte|hallo|liebe |kontoinhaber|iban|bic|geschaftsfuhr|amtsgericht|hrb|ust-?id|steuer|www\.|@|telefon|tel\.|fax|bankverbindung|seite \d|herrn|frau |familie|patient|^an |empfanger)/;
   const MED = /(dr\.|prof\.|praxis|klinik|krankenhaus|hospital|apotheke|zahnarzt|zahnarzt|mvz|labor|physio|ergotherap|logopad|arzt|arztin|zentrum|radiolog|orthopad|chirurg|internist|kinder- und|augen|hno|frauenarzt|dermatolog|sanitatshaus|optik|horgerat)/;
@@ -936,7 +974,7 @@ async function autoRead(file){
     if (run !== ocrRun) return;
     const found = parseInvoice(r.text, data.settings.personen, todayISO());
     const filled = [];
-    const labels = {aussteller:'Aussteller', betrag:'Betrag', datum:'Datum', rnr:'Rechnungsnr.', faellig:'Zahlungsfrist', art:'Art', person:'Person'};
+    const labels = {aussteller:'Aussteller', betrag:'Betrag', datum:'Datum', rnr:'Rechnungsnr.', verwendungszweck:'Verwendungszweck', faellig:'Zahlungsfrist', art:'Art', person:'Person'};
     for (const [k, v] of Object.entries(found)){
       if (v == null || v === '' || touched.has(k)) continue;
       if (editId && form[k].value && !['art','person'].includes(k)) continue;   // bestehende Werte nicht überschreiben
@@ -1082,11 +1120,11 @@ function download(name, content, type){
 }
 $('exportBtn').onclick = () => download(`beihilfe-daten-${todayISO()}.json`, canon(data), 'application/json');
 $('exportCsvBtn').onclick = () => {
-  const cols = ['Datum','Person','Aussteller','Art','Rechnungsnr','Betrag','Zahlungsfrist','Bezahlt am','BH eingereicht','BH Bescheid','BH erwartet','BH erstattet','PKV eingereicht','PKV Abrechnung','PKV erwartet','PKV erstattet','Kürzung','Eigenanteil','Kürzungsgrund','Widerspruch','Notiz'];
+  const cols = ['Datum','Person','Aussteller','Art','Rechnungsnr','Verwendungszweck','Betrag','Zahlungsfrist','Bezahlt am','BH eingereicht','BH Bescheid','BH erwartet','BH erstattet','PKV eingereicht','PKV Abrechnung','PKV erwartet','PKV erstattet','Kürzung','Eigenanteil','Kürzungsgrund','Widerspruch','Notiz'];
   const n = v => v==null ? '' : String(v.toFixed(2)).replace('.',',');
   const q = v => '"' + String(v??'').replace(/"/g,'""') + '"';
   const lines = [cols.join(';')].concat(data.rechnungen.map(r=>{ const c=calc(r); return [
-    fmtDate(r.datum), c.p.name, r.aussteller, r.art, r.rnr, n(r.betrag), fmtDate(r.faellig), fmtDate(r.bezahltAm),
+    fmtDate(r.datum), c.p.name, r.aussteller, r.art, r.rnr, r.verwendungszweck, n(r.betrag), fmtDate(r.faellig), fmtDate(r.bezahltAm),
     fmtDate(r.bhEingereicht), fmtDate(r.bhBescheid), n(c.bhSoll), n(r.bhErstattet),
     fmtDate(r.pkvEingereicht), fmtDate(r.pkvBescheid), n(c.pkvSoll), n(r.pkvErstattet),
     n(c.cut), n(c.eigen), r.kuerzungGrund, r.widerspruch, r.notiz].map(q).join(';'); }));
