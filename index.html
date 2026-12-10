@@ -131,6 +131,15 @@
     .person-row label:first-child{grid-column:1 / -1}
   }
   #setDlg > .wrap{display:flex;flex-direction:column;max-height:inherit}
+  #scanDlg > .wrap{display:flex;flex-direction:column;height:84vh}
+  .scanbody{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;max-height:none;overflow:hidden}
+  #scanBox{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#1d2330;border-radius:10px;overflow:hidden}
+  #scanCv{display:block;touch-action:none;cursor:crosshair}
+  .scanfoot{align-items:center}
+  .scanfoot label.chk{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
+  .scanfoot label.chk input{width:auto}
+  .warnhint{color:var(--amber)}
+  @media (max-width: 760px){ #scanDlg > .wrap{height:100%} .scanbody{padding:8px} }
 </style>
 </head>
 <body>
@@ -286,6 +295,24 @@
     </fieldset>
   </div>
   <div class="dlg-foot"><button type="button" data-close>Abbrechen</button><button type="button" class="primary" id="saveSettings">Übernehmen</button></div>
+ </div>
+</dialog>
+
+<!-- Blatt zuschneiden (nach dem Foto) -->
+<dialog id="scanDlg">
+ <div class="wrap">
+  <div class="dlg-head"><h2>Blatt zuschneiden</h2><button type="button" class="link" id="scanCancel" title="Foto verwerfen">✕</button></div>
+  <div class="dlg-body scanbody">
+    <div id="scanBox"><canvas id="scanCv"></canvas></div>
+    <div class="hint" id="scanInfo"></div>
+  </div>
+  <div class="dlg-foot scanfoot">
+    <button type="button" id="scanRot" title="Um 90° drehen">↻ Drehen</button>
+    <label class="chk"><input type="checkbox" id="scanFarbe"> Farbe</label>
+    <span style="flex:1"></span>
+    <button type="button" id="scanOrig" title="Foto unverändert übernehmen">Original</button>
+    <button type="button" class="primary" id="scanOk">Übernehmen</button>
+  </div>
  </div>
 </dialog>
 
@@ -719,7 +746,7 @@ function openEditor(id){
   FIELDS.forEach(f => form[f].value = r[f] ?? '');
   $('dlgTitle').textContent = id ? 'Rechnung bearbeiten' : 'Neue Rechnung';
   $('delBtn').style.display = id ? '' : 'none';
-  $('fileHint').textContent = DBX.connected ? 'Fotografiere die Rechnung – die App liest sie aus und füllt die Felder vor. Belege werden in Dropbox unter „Belege“ gespeichert.' : 'Zum Speichern von Belegen bitte zuerst mit Dropbox verbinden.';
+  $('fileHint').textContent = DBX.connected ? 'Fotografiere die Rechnung – die App erkennt das Blatt, schneidet es gerade zu, liest es aus und füllt die Felder vor. Belege werden in Dropbox unter „Belege“ gespeichert.' : 'Zum Speichern von Belegen bitte zuerst mit Dropbox verbinden.';
   renderBelege(); updateCalc();
   dlg.showModal();
   dlg.querySelector('.dlg-body').scrollTop = 0;
@@ -752,17 +779,20 @@ function renderBelege(){
 }
 $('camBtn').onclick = () => $('camIn').click();
 $('pickBtn').onclick = () => $('fileIn').click();
-['camIn','fileIn'].forEach(id => $(id).addEventListener('change', e => {
-  let firstImg = null;
-  for (const f of e.target.files){
+['camIn','fileIn'].forEach(id => $(id).addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  for (const f of files){
     // Kamerafotos heißen oft nur "image.jpg" – sprechenden Namen vergeben
-    const named = /^(image|IMG|PXL|photo)[-_\d.]*\.(jpe?g|png|heic|webp)$/i.test(f.name) || id==='camIn'
+    let named = /^(image|IMG|PXL|photo)[-_\d.]*\.(jpe?g|png|heic|webp)$/i.test(f.name) || id==='camIn'
       ? new File([f], 'Foto-' + new Date().toTimeString().slice(0,8).replace(/:/g,'') + '.jpg', {type:f.type}) : f;
-    pendingFiles.push(named);
-    if (!firstImg && /^image\//.test(f.type)) firstImg = named;
+    if (/^image\/(jpeg|png|webp)$/.test(named.type)){
+      const s = await scanImage(named);   // Blattrand erkennen, zuschneiden, entzerren
+      if (!s) continue;                    // Foto verworfen
+      named = s;
+    }
+    pendingFiles.push(named); renderBelege();
+    if (/^image\//.test(named.type)) autoRead(named);   // Rechnung auslesen und Felder vorausfüllen
   }
-  e.target.value=''; renderBelege();
-  if (firstImg) autoRead(firstImg);   // Rechnung auslesen und Felder vorausfüllen
 }));
 $('belegList').addEventListener('click', e => {
   const t = e.target;
@@ -817,6 +847,9 @@ function parseInvoice(text, personen, today){
       const after = lines[i].slice(low[i].indexOf(k));
       const m = [...after.matchAll(AMOUNT_RE)];
       if (m.length){ res.betrag = toNum(m[0][1]); break outer; }
+      // Tabellen: Betrag steht vor dem Wort („144,21 EUR Rechnungsbetrag“)
+      const before = [...lines[i].slice(0, low[i].indexOf(k)).matchAll(AMOUNT_RE)];
+      if (before.length){ res.betrag = toNum(before[before.length-1][1]); break outer; }
       if (i+1 < lines.length){ const m2 = [...lines[i+1].matchAll(AMOUNT_RE)]; if (m2.length){ res.betrag = toNum(m2[0][1]); break outer; } }
     }
   }
@@ -876,16 +909,20 @@ function parseInvoice(text, personen, today){
   const clean = l => l.replace(/^[^A-Za-zÄÖÜäöü]+/, '').replace(/^(?:[a-zäöü]\s+|[^\wÄÖÜäöüß\s]+\s*)+(?=[A-ZÄÖÜ0-9])/, '').split(/\s[+*·|•]\s|\s[+*·|•]|[+*·|•]\s/)[0].replace(/,?\s*\d{5}\s+[A-ZÄÖÜ].*$/,'').replace(/^(.*?\b(?:GmbH|mbH|AG|e\.\s?V\.))\b.*$/,'$1').replace(/\s+\d{3,}.*$/,'').replace(/\s+[-–—]\s*$/,'').trim();
   const limit = Math.max(8, Math.ceil(lines.length*0.45));
   let best = null;
+  const BAD_ZEILE = /(guten tag|sehr geehrte|hallo|liebe |kontoinhaber|iban|bic|geschaftsfuhr|amtsgericht|hrb|ust-?id|steuer|bankverbindung|seite \d|herrn|frau |familie|patient|^an |empfanger)/;
+  const BAD_TEIL = /(www\.|@|telefon|tel\.|fax)/;
+  let nachAuftrag = -1;
   for (let i=0;i<Math.min(lines.length,limit);i++){
-    if (BAD.test(low[i]) || !/[a-z]{3}/.test(low[i])) continue;
-    const c = clean(lines[i]); if (c.length < 4 || c.length > 70) continue;
-    const med = MED.test(low[i]), firma = /(gmbh|mbh|\bag\b|e\.\s?v\.|partner)/.test(low[i]);
+    // „Im Auftrag von: …“ (Abrechnungsstelle) – der eigentliche Rechnungssteller steht dahinter oder in der nächsten Zeile
+    const auftrag = /^[^a-z]*im auftrag( von)?:?/.test(low[i]);
+    const roh = auftrag ? lines[i].replace(/^.*?im auftrag( von)?:?\s*/i, '') : lines[i];
+    if (auftrag) nachAuftrag = i + 1;
+    if (BAD_ZEILE.test(low[i]) || !/[a-z]{3}/.test(plain(roh))) continue;
+    // Bewertet wird nur der bereinigte Name (zusammengelesene Spalten rechts davon zählen nicht)
+    const c = clean(roh), cl = plain(c); if (c.length < 4 || c.length > 70 || BAD_TEIL.test(cl)) continue;
+    const med = MED.test(cl), firma = /(gmbh|mbh|\bag\b|e\.\s?v\.|partner)/.test(cl), bill = BILL.test(cl);
     if (!med && !firma) continue;
-    let s = 0;
-    if (med) s += 3;
-    if (firma) s += 1;
-    if (BILL.test(low[i])) s -= 2;
-    if (/^im auftrag/.test(low[i])) continue;
+    const s = (med ? 3 : 0) + (firma ? 1 : 0) + ((auftrag || i === nachAuftrag) && !bill ? 2 : 0) - (bill ? 2 : 0);
     if (!best || s > best.s) best = {s, i, c};
   }
   if (best){
@@ -963,7 +1000,7 @@ async function prepCanvas(file, rot){
   const side = rot % 180 !== 0;
   cv.width = side ? h : w; cv.height = side ? w : h;
   const ctx = cv.getContext('2d');
-  ctx.filter = 'grayscale(1) contrast(1.25)';
+  ctx.filter = gescannt.has(file) ? 'none' : 'grayscale(1) contrast(1.25)';   // zugeschnittene Bilder sind schon aufbereitet
   ctx.translate(cv.width/2, cv.height/2); ctx.rotate(rot*Math.PI/180);
   ctx.drawImage(bmp, -w/2, -h/2, w, h);
   return cv;
@@ -1017,6 +1054,270 @@ async function autoRead(file){
     box.className = 'ocr show warn';
     box.textContent = 'Auslesen nicht möglich: ' + err.message + ' – bitte von Hand ausfüllen.';
   }finally{ clearInterval(tick); }
+}
+
+/* ===================== Blatt-Erkennung: Rand finden, zuschneiden, entzerren (läuft lokal) ===================== */
+const gescannt = new WeakSet();   // Dateien, die zugeschnitten und aufbereitet wurden
+const Scan = {
+  // „Papierähnlichkeit“: hell UND wenig Farbe. Weißes Papier hoch, Holz/Tisch/Stoff niedrig.
+  paperMap(d, n){
+    const p = new Float32Array(n);
+    for (let i = 0, j = 0; i < n; i++, j += 4){
+      const r = d[j], g = d[j+1], b = d[j+2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      p[i] = mx - 1.6 * (mx - mn);
+    }
+    return p;
+  },
+  // Farbanteil im Verhältnis zur Helligkeit: Papier bleibt auch im Schatten fast farblos, Holz nicht
+  chromaMap(d, n){
+    const p = new Float32Array(n);
+    for (let i = 0, j = 0; i < n; i++, j += 4){
+      const r = d[j], g = d[j+1], b = d[j+2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      p[i] = mx < 30 ? 0 : Math.max(0, 255 * (1 - (mx - mn) / mx / 0.45));
+    }
+    return p;
+  },
+  boxBlur(src, w, h, r){
+    const tmp = new Float32Array(w*h), out = new Float32Array(w*h), k = 2*r + 1;
+    for (let y = 0; y < h; y++){ let s = 0; const o = y*w;
+      for (let x = -r; x <= r; x++) s += src[o + Math.min(w-1, Math.max(0, x))];
+      for (let x = 0; x < w; x++){ tmp[o+x] = s / k; s += src[o + Math.min(w-1, x+r+1)] - src[o + Math.max(0, x-r)]; } }
+    for (let x = 0; x < w; x++){ let s = 0;
+      for (let y = -r; y <= r; y++) s += tmp[Math.min(h-1, Math.max(0, y))*w + x];
+      for (let y = 0; y < h; y++){ out[y*w+x] = s / k; s += tmp[Math.min(h-1, y+r+1)*w + x] - tmp[Math.max(0, y-r)*w + x]; } }
+    return out;
+  },
+  otsu(p){
+    const hist = new Float64Array(256); let n = 0;
+    for (const v of p){ hist[v < 0 ? 0 : v > 255 ? 255 : v|0]++; n++; }
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i*hist[i];
+    let sB = 0, wB = 0, best = 0, t = 128;
+    for (let i = 0; i < 256; i++){ wB += hist[i]; if (!wB) continue; const wF = n - wB; if (!wF) break;
+      sB += i*hist[i]; const mB = sB/wB, mF = (sum - sB)/wF, v = wB*wF*(mB-mF)*(mB-mF); if (v > best){ best = v; t = i; } }
+    return t;
+  },
+  // Binärbild weiten/schrumpfen (Quadrat mit Radius r) über Summen
+  morph(bin, w, h, r, erode){
+    const f = Scan.boxBlur(Float32Array.from(bin), w, h, r), out = new Uint8Array(w*h);
+    for (let i = 0; i < w*h; i++) out[i] = erode ? (f[i] > 0.999 ? 1 : 0) : (f[i] > 0.001 ? 1 : 0);
+    return out;
+  },
+  largestComponent(bin, w, h){
+    const lab = new Int32Array(w*h), q = new Int32Array(w*h); let best = 0, bestSize = 0, cur = 0;
+    for (let s = 0; s < w*h; s++){
+      if (!bin[s] || lab[s]) continue;
+      cur++; let qh = 0, qt = 0, size = 0; q[qt++] = s; lab[s] = cur;
+      while (qh < qt){ const i = q[qh++]; size++; const x = i % w;
+        if (x > 0 && bin[i-1] && !lab[i-1]){ lab[i-1] = cur; q[qt++] = i-1; }
+        if (x < w-1 && bin[i+1] && !lab[i+1]){ lab[i+1] = cur; q[qt++] = i+1; }
+        if (i >= w && bin[i-w] && !lab[i-w]){ lab[i-w] = cur; q[qt++] = i-w; }
+        if (i < w*(h-1) && bin[i+w] && !lab[i+w]){ lab[i+w] = cur; q[qt++] = i+w; } }
+      if (size > bestSize){ bestSize = size; best = cur; }
+    }
+    return { lab, id: best, size: bestSize };
+  },
+  hull(pts){   // konvexe Hülle (Monotone Chain)
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]);
+    const lo = [], up = [];
+    for (const p of pts){ while (lo.length >= 2 && cr(lo[lo.length-2], lo[lo.length-1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = pts.length-1; i >= 0; i--){ const p = pts[i]; while (up.length >= 2 && cr(up[up.length-2], up[up.length-1], p) <= 0) up.pop(); up.push(p); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  },
+  area(ps){ let a = 0; for (let i = 0; i < ps.length; i++){ const p = ps[i], q = ps[(i+1) % ps.length]; a += p[0]*q[1] - q[0]*p[1]; } return Math.abs(a)/2; },
+  maxQuad(h){   // größtes Viereck mit Ecken auf der Hülle
+    // Fast gerade liegende Punkte entfernen (kleinste Dreiecksfläche zuerst) – die Ecken bleiben erhalten
+    h = h.slice();
+    while (h.length > 24){ let k = 0, m = Infinity;
+      for (let i = 0; i < h.length; i++){ const A = Scan.area([h[(i-1+h.length) % h.length], h[i], h[(i+1) % h.length]]); if (A < m){ m = A; k = i; } }
+      h.splice(k, 1); }
+    const n = h.length; if (n < 4) return null;
+    let best = null, bestA = 0;
+    for (let a = 0; a < n; a++) for (let b = a+1; b < n; b++) for (let c = b+1; c < n; c++) for (let d = c+1; d < n; d++){
+      const A = Scan.area([h[a], h[b], h[c], h[d]]); if (A > bestA){ bestA = A; best = [h[a], h[b], h[c], h[d]]; } }
+    return best;
+  },
+  order(q){   // Reihenfolge: oben links, oben rechts, unten rechts, unten links
+    const cx = q.reduce((s, p) => s + p[0], 0)/4, cy = q.reduce((s, p) => s + p[1], 0)/4;
+    const s = [...q].sort((a, b) => Math.atan2(a[1]-cy, a[0]-cx) - Math.atan2(b[1]-cy, b[0]-cx));
+    let k = 0; for (let i = 1; i < 4; i++) if (s[i][0] + s[i][1] < s[k][0] + s[k][1]) k = i;
+    return [0, 1, 2, 3].map(i => s[(k + i) % 4]);
+  },
+  inQuad(q, x, y){   // Punkt im konvexen Viereck?
+    let sg = 0;
+    for (let i = 0; i < 4; i++){ const a = q[i], b = q[(i+1) % 4], c = (b[0]-a[0])*(y-a[1]) - (b[1]-a[1])*(x-a[0]);
+      if (c !== 0){ if (sg === 0) sg = Math.sign(c); else if (Math.sign(c) !== sg) return false; } }
+    return true;
+  },
+  quadFrom(bin, w, h){
+    const r = Math.max(2, Math.round(Math.max(w, h)/120));
+    bin = Scan.morph(Scan.morph(bin, w, h, r, false), w, h, r, true);           // schließen: Schrift-Lücken füllen
+    bin = Scan.morph(Scan.morph(bin, w, h, r, true), w, h, r, false);           // öffnen: Krümel entfernen
+    const { lab, id, size } = Scan.largestComponent(bin, w, h);
+    if (!id || size < w*h*0.12) return null;
+    const pts = [];
+    for (let y = 0; y < h; y++){ let L = -1, R = -1;
+      for (let x = 0; x < w; x++) if (lab[y*w+x] === id){ if (L < 0) L = x; R = x; }
+      if (L >= 0) pts.push([L, y], [R + 1, y]); }
+    const q = Scan.maxQuad(Scan.hull(pts)); if (!q) return null;
+    const oq = Scan.order(q), A = Scan.area(oq);
+    if (A < w*h*0.15) return null;
+    // Wie vollständig ist das Viereck mit „Papier“ gefüllt? (Stichprobe)
+    let inside = 0, hit = 0;
+    for (let y = 1; y < h; y += 3) for (let x = 1; x < w; x += 3) if (Scan.inQuad(oq, x, y)){ inside++; if (lab[y*w+x] === id) hit++; }
+    return { q: oq, A, fill: inside ? hit/inside : 0, size };
+  },
+  // Liefert 4 Ecken (relativ 0..1) und ob die Erkennung sicher war
+  detect(img){
+    const { width: w, height: h, data } = img, n = w*h;
+    const med = a => { a.sort((x, y) => x - y); return a[a.length >> 1]; };
+    const cands = [];
+    // Merkmal 1: hell und wenig Farbe – mehrere Schwellen (die tieferen nehmen Papier im Schatten mit)
+    const p1 = Scan.boxBlur(Scan.paperMap(data, n), w, h, 2), t1 = Scan.otsu(p1);
+    const hi = [], lo = []; for (let i = 0; i < n; i += 7) (p1[i] > t1 ? hi : lo).push(p1[i]);
+    const P = hi.length ? med(hi) : t1, B = lo.length ? med(lo) : t1;
+    for (const th of [t1*0.9, B + 0.45*(P - B), B + 0.3*(P - B)]) cands.push([p1, th]);
+    // Merkmal 2: Farbanteil im Verhältnis zur Helligkeit (hilft bei Schatten und warmem Licht)
+    const p2 = Scan.boxBlur(Scan.chromaMap(data, n), w, h, 2); cands.push([p2, Scan.otsu(p2)*0.9]);
+    const res = [];
+    for (const [pm, th] of cands){
+      const bin = new Uint8Array(n); for (let i = 0; i < n; i++) bin[i] = pm[i] > th ? 1 : 0;
+      const c = Scan.quadFrom(bin, w, h); if (c && c.fill >= 0.82) res.push({ ...c, score: c.A * Math.pow(c.fill, 6) });
+    }
+    // Ein Viereck, das fast das ganze Bild umfasst, nur nehmen, wenn es kein sauber gefülltes kleineres gibt
+    const teil = res.filter(c => c.A <= n*0.96 && c.fill >= 0.9);
+    const pool = teil.length ? teil : res;
+    let best = null; for (const c of pool) if (!best || c.score > best.score) best = c;
+    const fallback = { quad: [[.06,.06],[.94,.06],[.94,.94],[.06,.94]], sicher: false };
+    if (!best) return fallback;
+    // Viereck füllt praktisch das ganze Bild und fast alles gilt als Papier → Rand nicht sicher erkannt
+    const sicher = !(best.A > n*0.96 && best.size > n*0.88);
+    return { quad: best.q.map(([x, y]) => [Math.min(1, Math.max(0, x/w)), Math.min(1, Math.max(0, y/h))]), sicher };
+  },
+  // Entzerren: Viereck (Pixel im Quellbild) → gerades Rechteck
+  warp(src, q, maxSide){
+    const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+    let W = Math.max(dist(q[0], q[1]), dist(q[3], q[2])), H = Math.max(dist(q[0], q[3]), dist(q[1], q[2]));
+    const s = Math.min(1, maxSide / Math.max(W, H)); W = Math.max(1, Math.round(W*s)); H = Math.max(1, Math.round(H*s));
+    const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] = q;
+    const sx = x0-x1+x2-x3, sy = y0-y1+y2-y3; let g = 0, hh = 0;
+    if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9){
+      const dx1 = x1-x2, dx2 = x3-x2, dy1 = y1-y2, dy2 = y3-y2, den = dx1*dy2 - dx2*dy1;
+      g = (sx*dy2 - dx2*sy)/den; hh = (dx1*sy - sx*dy1)/den; }
+    const a = x1-x0+g*x1, b = x3-x0+hh*x3, c = x0, d = y1-y0+g*y1, e = y3-y0+hh*y3, f = y0;
+    const sw = src.width, sh = src.height, sd = src.getContext('2d').getImageData(0, 0, sw, sh).data;
+    const out = new ImageData(W, H), od = out.data;
+    for (let Y = 0; Y < H; Y++){ const v = (Y + 0.5)/H;
+      for (let X = 0; X < W; X++){ const u = (X + 0.5)/W, z = g*u + hh*v + 1;
+        let px = (a*u + b*v + c)/z - 0.5, py = (d*u + e*v + f)/z - 0.5;
+        px = px < 0 ? 0 : px > sw-1.001 ? sw-1.001 : px; py = py < 0 ? 0 : py > sh-1.001 ? sh-1.001 : py;
+        const ix = px|0, iy = py|0, fx = px-ix, fy = py-iy, i0 = (iy*sw + ix)*4, i1 = i0 + sw*4, o = (Y*W + X)*4;
+        for (let ch = 0; ch < 3; ch++){
+          const t0 = sd[i0+ch] + (sd[i0+4+ch] - sd[i0+ch])*fx, t1 = sd[i1+ch] + (sd[i1+4+ch] - sd[i1+ch])*fx;
+          od[o+ch] = t0 + (t1 - t0)*fy; }
+        od[o+3] = 255; } }
+    return out;
+  },
+  // „Scan-Look“: Schatten und Grauschleier entfernen, Schrift kräftiger
+  enhance(img, farbe){
+    const { width: w, height: h, data: d } = img;
+    const k = Math.max(4, Math.round(Math.max(w, h)/90)), bw = Math.ceil(w/k), bh = Math.ceil(h/k);
+    let bg = new Float32Array(bw*bh);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
+      const j = (y*w + x)*4, L = 0.299*d[j] + 0.587*d[j+1] + 0.114*d[j+2], b = ((y/k)|0)*bw + ((x/k)|0);
+      if (L > bg[b]) bg[b] = L; }
+    const mx = new Float32Array(bw*bh);   // Maximum über Nachbarblöcke: entfernt auch größere Schrift/Logos
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++){ let m = 0;
+      for (let yy = Math.max(0, y-1); yy <= Math.min(bh-1, y+1); yy++) for (let xx = Math.max(0, x-1); xx <= Math.min(bw-1, x+1); xx++) if (bg[yy*bw+xx] > m) m = bg[yy*bw+xx];
+      mx[y*bw+x] = m; }
+    bg = Scan.boxBlur(mx, bw, bh, 1);
+    const gam = farbe ? 1.3 : 1.7;
+    for (let y = 0; y < h; y++){ const fy = Math.min(bh-1.001, Math.max(0, y/k - 0.5)), y0 = fy|0, ty = fy - y0;
+      for (let x = 0; x < w; x++){ const fx = Math.min(bw-1.001, Math.max(0, x/k - 0.5)), x0 = fx|0, tx = fx - x0;
+        const i = y0*bw + x0, B0 = bg[i] + (bg[i+1] - bg[i])*tx, B1 = bg[i+bw] + (bg[i+bw+1] - bg[i+bw])*tx;
+        const B = Math.max(40, B0 + (B1 - B0)*ty), j = (y*w + x)*4;
+        if (farbe){ for (let c = 0; c < 3; c++){ const v = Math.min(1, d[j+c]/B); d[j+c] = 255*Math.pow(v, gam); } }
+        else { const L = Math.min(1, (0.299*d[j] + 0.587*d[j+1] + 0.114*d[j+2])/B), o = 255*Math.pow(L, gam); d[j] = d[j+1] = d[j+2] = o; } } }
+    return img;
+  }
+};
+
+/* --- Dialog: erkannten Rand zeigen, Ecken verschieben, übernehmen --- */
+async function loadToCanvas(file, maxSide){
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width*s); cv.height = Math.round(bmp.height*s);
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close && bmp.close();
+  return cv;
+}
+function detectOnCanvas(src){
+  const s = Math.min(1, 480 / Math.max(src.width, src.height));
+  const sm = document.createElement('canvas'); sm.width = Math.round(src.width*s); sm.height = Math.round(src.height*s);
+  const cx = sm.getContext('2d'); cx.drawImage(src, 0, 0, sm.width, sm.height);
+  const r = Scan.detect(cx.getImageData(0, 0, sm.width, sm.height));
+  return { quad: r.quad.map(([x, y]) => [x*src.width, y*src.height]), sicher: r.sicher };
+}
+function rotateCanvas(src){
+  const cv = document.createElement('canvas'); cv.width = src.height; cv.height = src.width;
+  const c = cv.getContext('2d'); c.translate(cv.width, 0); c.rotate(Math.PI/2); c.drawImage(src, 0, 0); return cv;
+}
+// Gibt eine bearbeitete Bilddatei zurück, das Original (Knopf „Original“) oder null (verworfen)
+async function scanImage(file){
+  let src;
+  try{ src = await loadToCanvas(file, 2600); }catch(e){ return file; }   // Format nicht lesbar → unverändert übernehmen
+  let { quad, sicher } = detectOnCanvas(src);
+  const dlgS = $('scanDlg'), cv = $('scanCv'), ctx = cv.getContext('2d'), info = $('scanInfo');
+  let scale = 1, off = 0, drag = -1;
+  const M = 18;   // Rand um das Bild, damit Ecken am Bildrand gut zu greifen sind
+  const layout = () => {
+    const box = $('scanBox').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const fit = Math.max(0.01, Math.min((box.width - 2*M) / src.width, (box.height - 2*M) / src.height));
+    const cw = src.width*fit + 2*M, chh = src.height*fit + 2*M;
+    cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(chh) + 'px';
+    cv.width = Math.round(cw*dpr); cv.height = Math.round(chh*dpr); scale = fit*dpr; off = M*dpr; draw(); };
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1, P = quad.map(([x, y]) => [off + x*scale, off + y*scale]);
+    const iw = src.width*scale, ih = src.height*scale;
+    ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(src, off, off, iw, ih);
+    ctx.save(); ctx.fillStyle = 'rgba(15,20,30,.55)'; ctx.beginPath(); ctx.rect(off, off, iw, ih);
+    ctx.moveTo(P[0][0], P[0][1]); for (let i = 1; i < 4; i++) ctx.lineTo(P[i][0], P[i][1]); ctx.closePath(); ctx.fill('evenodd');
+    ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 3*dpr; ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]);
+    for (let i = 1; i < 4; i++) ctx.lineTo(P[i][0], P[i][1]); ctx.closePath(); ctx.stroke();
+    for (const [x, y] of P){ ctx.beginPath(); ctx.arc(x, y, 13*dpr, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fill(); ctx.lineWidth = 3*dpr; ctx.strokeStyle = '#2457c5'; ctx.stroke(); }
+    ctx.restore(); };
+  const toImg = e => { const r = cv.getBoundingClientRect();
+    return [((e.clientX - r.left)/r.width*cv.width - off)/scale, ((e.clientY - r.top)/r.height*cv.height - off)/scale]; };
+  cv.onpointerdown = e => { const [x, y] = toImg(e), tol = 40 * (window.devicePixelRatio || 1) / scale;
+    let k = -1, bd = Infinity; quad.forEach(([qx, qy], i) => { const dd = Math.hypot(qx - x, qy - y); if (dd < bd){ bd = dd; k = i; } });
+    if (bd <= tol){ drag = k; cv.setPointerCapture(e.pointerId); e.preventDefault(); } };
+  cv.onpointermove = e => { if (drag < 0) return; const [x, y] = toImg(e);
+    quad[drag] = [Math.min(src.width, Math.max(0, x)), Math.min(src.height, Math.max(0, y))]; draw(); };
+  cv.onpointerup = cv.onpointercancel = () => { drag = -1; };
+  info.textContent = sicher ? 'Rand erkannt. Falls nötig, die Ecken verschieben (Finger oder Maus).'
+                            : 'Rand nicht sicher erkannt – bitte die vier Ecken auf die Blattecken ziehen.';
+  info.className = 'hint' + (sicher ? '' : ' warnhint');
+  $('scanFarbe').checked = false;
+  dlgS.showModal(); requestAnimationFrame(layout);
+  const onResize = () => layout(); window.addEventListener('resize', onResize);
+  const result = await new Promise(res => {
+    $('scanRot').onclick = () => { const H = src.height; src = rotateCanvas(src); quad = Scan.order(quad.map(([x, y]) => [H - y, x])); layout(); };
+    $('scanOk').onclick = () => res('ok'); $('scanOrig').onclick = () => res('orig');
+    $('scanCancel').onclick = () => res('cancel'); dlgS.oncancel = e => { e.preventDefault(); res('cancel'); };
+  });
+  window.removeEventListener('resize', onResize);
+  if (result === 'cancel'){ dlgS.close(); return null; }
+  if (result === 'orig'){ dlgS.close(); return file; }
+  $('scanOk').disabled = true; info.textContent = 'Bearbeite …'; await new Promise(r => setTimeout(r, 30));
+  try{
+    const img = Scan.enhance(Scan.warp(src, quad, 2400), $('scanFarbe').checked);
+    const out = document.createElement('canvas'); out.width = img.width; out.height = img.height; out.getContext('2d').putImageData(img, 0, 0);
+    const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.85));
+    const res = new File([blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', { type: 'image/jpeg' });
+    gescannt.add(res); return res;
+  }catch(e){ toast('Zuschneiden nicht möglich – Original wird verwendet.'); return file; }
+  finally{ $('scanOk').disabled = false; dlgS.close(); }
 }
 
 async function shrinkImage(file){
